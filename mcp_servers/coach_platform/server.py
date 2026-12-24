@@ -29,6 +29,7 @@ from coach_platform.providers.trainingpeaks_strength import (
     TrainingPeaksStrengthClient,
     build_strength_blocks,
     validate_future_or_today_date,
+    validate_order_on_day,
     validate_workout_id,
 )
 from coach_platform.providers.trainingpeaks_strength import (
@@ -596,6 +597,7 @@ def upsert_strength_workout(
             else workout.get("workout_id")
         )
         workout_id = validate_workout_id(raw_id) if raw_id is not None else None
+        validate_order_on_day(workout.get("order_on_day"))
         blocks_wire = build_strength_blocks(workout.get("blocks") or [])
     except ValueError as exc:
         return {"success": False, "dry_run": dry_run, "error": str(exc)}
@@ -611,10 +613,12 @@ def upsert_strength_workout(
         }
 
     try:
-        return _get_strength_provider().upsert_strength_workout(workout)
+        return _get_strength_provider().upsert_strength_workout(
+            workout, _blocks_wire=blocks_wire
+        )
     except PlatformAuthError as exc:
         return _auth_error_payload(exc)
-    except ValueError as exc:
+    except Exception as exc:
         return {"success": False, "workout_id": workout_id, "error": str(exc)}
 
 
@@ -624,19 +628,23 @@ def delete_strength_workout(
     dry_run: bool = True,
 ) -> dict[str, Any]:
     """Delete a mutable Strength v2 workout (defaults to dry_run=True)."""
+    try:
+        wid = validate_workout_id(workout_id)
+    except ValueError as exc:
+        return {"success": False, "dry_run": dry_run, "error": str(exc)}
     if dry_run:
         return {
             "dry_run": True,
             "action": "delete",
-            "workout_id": workout_id,
+            "workout_id": wid,
             "message": "Dry run: no strength workout deleted.",
         }
     try:
-        return _get_strength_provider().delete_strength_workout(workout_id)
+        return _get_strength_provider().delete_strength_workout(wid)
     except PlatformAuthError as exc:
         return _auth_error_payload(exc)
-    except ValueError as exc:
-        return {"success": False, "workout_id": workout_id, "error": str(exc)}
+    except Exception as exc:
+        return {"success": False, "workout_id": wid, "error": str(exc)}
 
 
 def main() -> None:

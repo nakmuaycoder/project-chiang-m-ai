@@ -164,11 +164,12 @@ def test_get_strength_workouts_and_detail(_mock_ath, _mock_tok):
     detail = client.get_strength_workout("46206968")
     assert detail == {"id": "46206968", "blocks": []}
 
-    # Invalid range & unsafe ID rejected
+    # Invalid range & unsafe IDs rejected (allowlist)
     with pytest.raises(ValueError, match="start_date"):
         client.get_strength_workouts("2026-12-26", "2026-12-25")
-    with pytest.raises(ValueError, match="Invalid workout_id"):
-        client.get_strength_workout("12/34")
+    for bad_id in ("12/34", "../foo", "..", "12%2f34"):
+        with pytest.raises(ValueError, match="Invalid workout_id"):
+            client.get_strength_workout(bad_id)
 
 
 @patch.object(TrainingPeaksClient, "_get_access_token", return_value="tok")
@@ -259,6 +260,14 @@ def test_strength_guards_invalid_dates_past_completed_and_type(_mock_ath, _mock_
     with pytest.raises(ValueError, match="Invalid date"):
         client.upsert_strength_workout(
             {"date": "2026-12-30garbage", "blocks": _sample_blocks()}
+        )
+    with pytest.raises(ValueError, match="Invalid date"):
+        client.upsert_strength_workout(
+            {"date": "2026-12-25 garbage", "blocks": _sample_blocks()}
+        )
+    with pytest.raises(ValueError, match="Invalid date"):
+        client.upsert_strength_workout(
+            {"date": "2026-12-25Tnotatime", "blocks": _sample_blocks()}
         )
     # Empty id="" must fail validation instead of silently creating a new workout
     with pytest.raises(ValueError, match="must not be empty"):
@@ -386,17 +395,46 @@ def test_strength_mcp_tools_dry_run_validation_and_errors(monkeypatch):
         assert res_bad["success"] is False
         assert "error" in res_bad
 
-    # Empty id="" must fail validation even in dry_run=True
+    # Empty id="" and invalid order_on_day must fail validation even in dry_run=True
     res_empty_id = server.upsert_strength_workout(
         {"id": "", "date": future, "title": "Core", "blocks": _sample_blocks()},
         dry_run=True,
     )
     assert res_empty_id["success"] is False
     assert "empty" in res_empty_id["error"]
+    for bad_order in ("abc", True, -1):
+        res_bad_order = server.upsert_strength_workout(
+            {
+                "date": future,
+                "title": "Core",
+                "order_on_day": bad_order,
+                "blocks": _sample_blocks(),
+            },
+            dry_run=True,
+        )
+        assert res_bad_order["success"] is False
 
     dry_del = server.delete_strength_workout("123")
     assert dry_del["dry_run"] is True
     provider.delete_strength_workout.assert_not_called()
+
+    # Invalid workout_id rejected even in delete dry_run=True
+    for bad_wid in ("", "../foo"):
+        bad_del = server.delete_strength_workout(bad_wid, dry_run=True)
+        assert bad_del["success"] is False
+        assert "error" in bad_del
+
+    # Unexpected error on live delete/upsert returns structured failure
+    provider.delete_strength_workout.side_effect = RuntimeError("GET 500")
+    assert server.delete_strength_workout("123", dry_run=False)["success"] is False
+    provider.upsert_strength_workout.side_effect = RuntimeError("GET 500")
+    assert (
+        server.upsert_strength_workout(
+            {"id": "123", "date": future, "blocks": _sample_blocks()},
+            dry_run=False,
+        )["success"]
+        is False
+    )
 
     provider.get_strength_workouts.side_effect = PlatformAuthError("HTTP 401")
     err = server.get_strength_workouts(future, future)

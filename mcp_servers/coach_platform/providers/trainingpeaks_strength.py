@@ -2,8 +2,9 @@
 
 import json
 import math
+import re
 import uuid
-from datetime import date
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -45,21 +46,29 @@ KNOWN_PARAMS = (
 )
 
 
+_WORKOUT_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
 def validate_iso_date(value: Any, field_name: str = "date") -> str:
     """Validate that value is a real calendar date in YYYY-MM-DD (or ISO timestamp)."""
     full = str(value or "").strip()
-    if len(full) < 10 or (len(full) > 10 and full[10] not in ("T", " ")):
-        raise ValueError(
-            f"Invalid {field_name} {value!r}; expected real YYYY-MM-DD date."
-        )
-    text = full[:10]
-    try:
-        parsed = date.fromisoformat(text)
-    except ValueError as exc:
-        raise ValueError(
-            f"Invalid {field_name} {value!r}; expected real YYYY-MM-DD date."
-        ) from exc
-    return parsed.isoformat()
+    if len(full) == 10:
+        try:
+            return date.fromisoformat(full).isoformat()
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid {field_name} {value!r}; expected real YYYY-MM-DD date."
+            ) from exc
+    if len(full) > 10 and full[10] in ("T", " "):
+        # Require a valid ISO-8601 datetime suffix (no arbitrary trailing garbage).
+        iso_candidate = full.replace("Z", "+00:00").replace(" ", "T", 1)
+        try:
+            return datetime.fromisoformat(iso_candidate).date().isoformat()
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid {field_name} {value!r}; expected valid ISO-8601 date/time."
+            ) from exc
+    raise ValueError(f"Invalid {field_name} {value!r}; expected real YYYY-MM-DD date.")
 
 
 def validate_future_or_today_date(value: Any, field_name: str = "date") -> str:
@@ -84,13 +93,30 @@ def validate_date_range(start_date: str, end_date: str) -> tuple[str, str]:
 
 
 def validate_workout_id(workout_id: str | int) -> str:
-    """Validate workout_id before interpolating into a URL path."""
+    """Validate workout_id with an allowlist before interpolating into a URL path."""
     text = str(workout_id if workout_id is not None else "").strip()
     if not text:
         raise ValueError("workout_id must not be empty.")
-    if any(ch in text for ch in ("/", "?", "#", " ", "\t", "\n")):
+    if not _WORKOUT_ID_RE.match(text):
         raise ValueError(f"Invalid workout_id {workout_id!r}.")
     return text
+
+
+def validate_order_on_day(value: Any) -> int | None:
+    """Validate optional order_on_day as a non-negative integer (reject bools)."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"Invalid order_on_day {value!r}; expected integer.")
+    if isinstance(value, int):
+        order = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        order = int(value.strip())
+    else:
+        raise ValueError(f"Invalid order_on_day {value!r}; expected integer.")
+    if order < 0:
+        raise ValueError(f"Invalid order_on_day {value!r}; must be >= 0.")
+    return order
 
 
 @lru_cache(maxsize=1)
@@ -260,7 +286,7 @@ def _validate_blocks(
 def _format_prescribed_value(parameter: str, val: Any) -> str:
     if parameter in INTEGER_PARAMS:
         return str(int(float(val)))
-    return str(val)
+    return str(val).strip()
 
 
 def _build_prescription(
@@ -432,51 +458,60 @@ class TrainingPeaksStrengthClient:
                 f"Safety guard: refusing to {action} completed strength workout {wid}."
             )
 
-    def upsert_strength_workout(self, workout: dict[str, Any]) -> dict[str, Any]:
+    def upsert_strength_workout(
+        self,
+        workout: dict[str, Any],
+        *,
+        _blocks_wire: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         """Create or update (full-document round-trip) a StructuredStrength workout."""
         day_str = validate_future_or_today_date(
             workout.get("date") or workout.get("prescribedDate"), field_name="date"
         )
-        blocks_wire = build_strength_blocks(workout.get("blocks") or [])
+        blocks_wire = (
+            _blocks_wire
+            if _blocks_wire is not None
+            else build_strength_blocks(workout.get("blocks") or [])
+        )
         raw_id = (
             workout.get("id")
             if workout.get("id") is not None
             else workout.get("workout_id")
         )
         workout_id = validate_workout_id(raw_id) if raw_id is not None else None
+        order_on_day = validate_order_on_day(workout.get("order_on_day"))
         athlete_id = self._tp._get_athlete_id()
 
-        if workout_id is not None:
-            # Peaksware rejects partial payloads: GET full doc, mutate, POST back.
-            existing = self.get_strength_workout(workout_id)
-            self._guard_mutable_strength_workout(
-                existing, target_date=day_str, action="update"
-            )
-            payload = dict(existing)
-            payload["prescribedDate"] = day_str
-            if "title" in workout and workout["title"] is not None:
-                payload["title"] = str(workout["title"])
-            if "instructions" in workout and workout["instructions"] is not None:
-                payload["instructions"] = str(workout["instructions"])
-            if workout.get("order_on_day") is not None:
-                payload["orderOnDay"] = int(workout["order_on_day"])
-            payload["blocks"] = blocks_wire
-            action = "updated"
-        else:
-            payload = {
-                "calendarId": athlete_id,
-                "workoutType": "StructuredStrength",
-                "prescribedDate": day_str,
-                "title": str(workout.get("title") or "Strength Workout"),
-                "instructions": str(workout.get("instructions") or ""),
-                "blocks": blocks_wire,
-            }
-            if workout.get("order_on_day") is not None:
-                payload["orderOnDay"] = int(workout["order_on_day"])
-            action = "created"
-
-        url = f"{STRENGTH_API_BASE}/rx/activity/v1/workouts/save"
+        action = "updated" if workout_id is not None else "created"
         try:
+            if workout_id is not None:
+                # Peaksware rejects partial payloads: GET full doc, mutate, POST back.
+                existing = self.get_strength_workout(workout_id)
+                self._guard_mutable_strength_workout(
+                    existing, target_date=day_str, action="update"
+                )
+                payload = dict(existing)
+                payload["prescribedDate"] = day_str
+                if "title" in workout and workout["title"] is not None:
+                    payload["title"] = str(workout["title"])
+                if "instructions" in workout and workout["instructions"] is not None:
+                    payload["instructions"] = str(workout["instructions"])
+                if order_on_day is not None:
+                    payload["orderOnDay"] = order_on_day
+                payload["blocks"] = blocks_wire
+            else:
+                payload = {
+                    "calendarId": athlete_id,
+                    "workoutType": "StructuredStrength",
+                    "prescribedDate": day_str,
+                    "title": str(workout.get("title") or "Strength Workout"),
+                    "instructions": str(workout.get("instructions") or ""),
+                    "blocks": blocks_wire,
+                }
+                if order_on_day is not None:
+                    payload["orderOnDay"] = order_on_day
+
+            url = f"{STRENGTH_API_BASE}/rx/activity/v1/workouts/save"
             logger.info(
                 f"{'Updating' if action == 'updated' else 'Creating'} "
                 f"TP Strength v2 workout '{payload.get('title')}' on {day_str}"
@@ -509,7 +544,7 @@ class TrainingPeaksStrengthClient:
                 "workout_id": saved_id or workout_id,
                 "date": day_str,
             }
-        except PlatformAuthError:
+        except (PlatformAuthError, ValueError):
             raise
         except Exception as exc:
             logger.error(f"TP Strength v2 save error: {exc}")
@@ -523,11 +558,11 @@ class TrainingPeaksStrengthClient:
     def delete_strength_workout(self, workout_id: str | int) -> dict[str, Any]:
         """Delete a mutable Strength v2 workout from Peaksware."""
         wid = validate_workout_id(workout_id)
-        existing = self.get_strength_workout(wid)
-        self._guard_mutable_strength_workout(existing, action="delete")
-
-        url = f"{STRENGTH_API_BASE}/rx/activity/v1/workouts/{wid}"
         try:
+            existing = self.get_strength_workout(wid)
+            self._guard_mutable_strength_workout(existing, action="delete")
+
+            url = f"{STRENGTH_API_BASE}/rx/activity/v1/workouts/{wid}"
             response = self._tp._session.delete(
                 url,
                 headers=self._headers(),
@@ -536,7 +571,7 @@ class TrainingPeaksStrengthClient:
             self._check_auth(response, context="delete_strength_workout")
             response.raise_for_status()
             return {"success": True, "action": "deleted", "workout_id": wid}
-        except PlatformAuthError:
+        except (PlatformAuthError, ValueError):
             raise
         except Exception as exc:
             logger.error(f"TP Strength v2 delete error: {exc}")
