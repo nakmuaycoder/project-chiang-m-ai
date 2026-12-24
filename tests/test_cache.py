@@ -41,16 +41,21 @@ def test_sqlite_cache_upsert_and_query(tmp_path):
     assert len(workouts) == 1
     assert workouts[0]["Title"] == "Easy Run Updated"
 
-    # Metrics upsert & filter
+    # Metrics upsert & filter (including ISO-8601 'T' timestamp on end_date)
     cache.upsert_metrics(
         [
             {"Timestamp": "2026-03-01 00:00:00", "Type": "HRV", "Value": "62"},
+            {"Timestamp": "2026-03-01T08:00:00", "Type": "Pulse", "Value": "48"},
             {"Timestamp": "2026-03-01 00:00:00", "Type": "Weight", "Value": "71.5"},
         ]
     )
     hrv_only = cache.get_metrics("2026-03-01", "2026-03-01", metric_types=["hrv"])
     assert len(hrv_only) == 1
     assert hrv_only[0]["Value"] == "62"
+
+    pulse_iso = cache.get_metrics("2026-03-01", "2026-03-01", metric_types=["pulse"])
+    assert len(pulse_iso) == 1
+    assert pulse_iso[0]["Value"] == "48"
 
     # Day notes upsert
     cache.upsert_day_notes(

@@ -328,14 +328,13 @@ def calculate_daily_nutrition(
 
     adjusted_total_cuit = planned_plan["midi"] + adjusted_diner
     adjusted_plan = {
-        **planned_plan,
-        "cat_key": actual_plan["cat_key"],
+        **actual_plan,
+        "midi": planned_plan["midi"],
         "diner": adjusted_diner,
         "total_rice_cuit": adjusted_total_cuit,
         "total_rice_cru": int(adjusted_total_cuit / HOM_MALI_RATIO),
-        "total_dur": actual_plan["total_dur"],
-        "total_tss": actual_plan["total_tss"],
-        "total_dplus": actual_plan["total_dplus"],
+        "cat_key_planned": planned_plan["cat_key"],
+        "diner_planned": planned_plan["diner"],
     }
 
     title, base_message = format_rice_plan_message(

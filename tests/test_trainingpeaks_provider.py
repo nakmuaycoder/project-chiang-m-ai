@@ -29,7 +29,7 @@ def test_token_exchange_raises_platform_auth_error_on_401(mock_get):
             client._get_access_token()
 
 
-@patch("coach_platform.providers.trainingpeaks.requests.get")
+@patch("requests.Session.get")
 @patch.object(TrainingPeaksClient, "_get_access_token", return_value="tok")
 @patch.object(TrainingPeaksClient, "_get_athlete_id", return_value=42)
 def test_get_workouts_raises_platform_auth_error_on_403(_mock_ath, _mock_tok, mock_get):
@@ -42,8 +42,8 @@ def test_get_workouts_raises_platform_auth_error_on_403(_mock_ath, _mock_tok, mo
         client.get_workouts("2026-01-01", "2026-01-07")
 
 
-@patch("coach_platform.providers.trainingpeaks.requests.get")
-@patch("coach_platform.providers.trainingpeaks.requests.post")
+@patch("requests.Session.get")
+@patch("requests.Session.post")
 @patch.object(TrainingPeaksClient, "_get_access_token", return_value="tok")
 @patch.object(TrainingPeaksClient, "_get_athlete_id", return_value=42)
 def test_get_workouts_preserves_workout_id_and_planned_fields(
@@ -189,7 +189,7 @@ def test_safety_guard_blocks_completed_workout_delete(_mock_ath, _mock_tok, mock
 
 @patch("coach_platform.providers.trainingpeaks.requests.put")
 @patch("coach_platform.providers.trainingpeaks.requests.post")
-@patch("coach_platform.providers.trainingpeaks.requests.get")
+@patch("requests.Session.get")
 @patch.object(TrainingPeaksClient, "_get_access_token", return_value="tok")
 @patch.object(TrainingPeaksClient, "_get_athlete_id", return_value=42)
 def test_upsert_day_note_updates_existing_prefix_else_creates(
@@ -236,3 +236,48 @@ def test_upsert_day_note_updates_existing_prefix_else_creates(
     assert res_new["action"] == "created"
     assert res_new["note_id"] == 654
     mock_post.assert_called_once()
+
+
+def test_format_tp_structure_polyline_alternates_repetitions():
+    workout = Workout(
+        name="30/30 Intervals",
+        description="Alternating",
+        type="Ride",
+        steps=[
+            {
+                "repetitions": 2,
+                "steps": [
+                    {"duration": 30, "zone": {"z": "Z5"}},
+                    {"duration": 30, "zone": {"z": "Z1"}},
+                ],
+            }
+        ],
+    )
+    client = TrainingPeaksClient()
+    formatted = client._format_tp_structure(workout)
+    polyline = formatted["wire"]["polyline"]
+    # 4 points per step * 2 steps * 2 reps = 16 points
+    assert len(polyline) == 16
+    # Peak intensity order: Z5 (1.2), Z1 (0.55), Z5 (1.2), Z1 (0.55)
+    peaks = [polyline[i][1] for i in range(1, len(polyline), 4)]
+    assert peaks == [1.2, 0.55, 1.2, 0.55]
+
+
+@patch("coach_platform.providers.trainingpeaks.requests.get")
+@patch.object(TrainingPeaksClient, "_get_access_token", return_value="tok")
+@patch.object(TrainingPeaksClient, "_get_athlete_id", return_value=42)
+def test_safety_guard_blocks_manual_tss_workout(_mock_ath, _mock_tok, mock_get):
+    today = date.today().isoformat()
+    existing_r = MagicMock()
+    existing_r.status_code = 200
+    existing_r.json.return_value = {
+        "workoutId": 889,
+        "workoutDay": f"{today}T00:00:00",
+        "totalTime": None,
+        "tssActual": 65.0,
+    }
+    mock_get.return_value = existing_r
+
+    client = TrainingPeaksClient()
+    with pytest.raises(ValueError, match="tssActual"):
+        client.delete_workout(889)

@@ -48,17 +48,18 @@ def _note_prefix(title: str) -> str:
     for sep in (":", "|", "—", " - "):
         if sep in cleaned:
             prefix = cleaned.split(sep, 1)[0].strip()
-            if len(prefix) >= 3:
+            if len(prefix) >= 8:
                 return prefix
-    return cleaned[:20].strip()
+    return cleaned if len(cleaned) >= 8 else ""
 
 
 class TrainingPeaksClient(ISportPlatform):
     """Client for TrainingPeaks API using cookie-to-Bearer authentication."""
 
-    def __init__(self):
+    def __init__(self, session: requests.Session | None = None):
         self._access_token: str | None = None
         self._athlete_id: int | None = None
+        self._session = session or requests.Session()
 
     @staticmethod
     def _check_auth_response(response: requests.Response, context: str = "") -> None:
@@ -168,6 +169,20 @@ class TrainingPeaksClient(ISportPlatform):
             raise ValueError(
                 f"Safety guard: refusing to {action} completed workout {workout_id} "
                 f"(totalTime={total_time}h)."
+            )
+
+        tss_actual = existing.get("tssActual")
+        if tss_actual is not None and float(tss_actual) > 0:
+            raise ValueError(
+                f"Safety guard: refusing to {action} completed workout {workout_id} "
+                f"(tssActual={tss_actual})."
+            )
+
+        distance_actual = existing.get("distance")
+        if distance_actual is not None and float(distance_actual) > 0:
+            raise ValueError(
+                f"Safety guard: refusing to {action} completed workout {workout_id} "
+                f"(distance={distance_actual}m)."
             )
 
         return existing
@@ -354,7 +369,13 @@ class TrainingPeaksClient(ISportPlatform):
                     }
                 )
 
-                for _rep in range(block.repetitions):
+            for _rep in range(block.repetitions):
+                for step in block.steps:
+                    high = (
+                        step.zone.end
+                        if step.zone.end is not None
+                        else DEFAULT_HIGH_INTENSITY
+                    )
                     t_start = (
                         poly_cumulative / total_duration if total_duration > 0 else 0
                     )
@@ -429,7 +450,9 @@ class TrainingPeaksClient(ISportPlatform):
             },
         }
 
-    def get_workouts(self, start_date: str, end_date: str) -> list[dict[str, Any]]:
+    def get_workouts(
+        self, start_date: str, end_date: str, include_zones: bool = True
+    ) -> list[dict[str, Any]]:
         """Fetch normalized workouts between start_date and end_date inclusive."""
         token = self._get_access_token()
         athlete_id = self._get_athlete_id()
@@ -442,95 +465,86 @@ class TrainingPeaksClient(ISportPlatform):
         def val_or_empty(val: Any) -> Any:
             return val if val is not None else ""
 
-        try:
-            logger.info(f"Fetching TP workouts from {start_date} to {end_date}")
-            response = requests.get(url, headers=headers, timeout=settings.API_TIMEOUT)
-            self._check_auth_response(response, context="get_workouts")
-            response.raise_for_status()
-            workouts = response.json()
-            if not isinstance(workouts, list):
-                logger.error(
-                    f"Unexpected TP workouts response type: {type(workouts).__name__}"
-                )
-                return []
+        logger.info(f"Fetching TP workouts from {start_date} to {end_date}")
+        response = self._session.get(url, headers=headers, timeout=settings.API_TIMEOUT)
+        self._check_auth_response(response, context="get_workouts")
+        response.raise_for_status()
+        workouts = response.json()
+        if not isinstance(workouts, list):
+            raise RuntimeError(
+                f"Unexpected TP workouts response type: {type(workouts).__name__}"
+            )
 
-            records: list[dict[str, Any]] = []
-            for w in workouts:
-                if not isinstance(w, dict):
-                    continue
-                workout_id = w.get("workoutId")
-                if not workout_id:
-                    continue
-                # Skip Day Notes (returned separately by get_day_notes)
-                if w.get("workoutTypeValueId") == TP_DAY_NOTE_VALUE_ID:
-                    continue
+        records: list[dict[str, Any]] = []
+        for w in workouts:
+            if not isinstance(w, dict):
+                continue
+            workout_id = w.get("workoutId")
+            if not workout_id:
+                continue
+            # Skip Day Notes (returned separately by get_day_notes)
+            if w.get("workoutTypeValueId") == TP_DAY_NOTE_VALUE_ID:
+                continue
 
-                athlete_comments_list: list[str] = []
-                coach_comments_list: list[str] = []
-                for c in w.get("workoutComments") or []:
-                    try:
-                        dt_created = parser.isoparse(c["dateCreated"])
-                        dt_str = dt_created.strftime("%m/%d/%Y")
-                        formatted = f" *{dt_str} {c['commenterName']}: {c['comment']}*"
-                        if c.get("isCoach"):
-                            coach_comments_list.append(formatted)
-                        else:
-                            athlete_comments_list.append(formatted)
-                    except Exception:
-                        pass
+            athlete_comments_list: list[str] = []
+            coach_comments_list: list[str] = []
+            for c in w.get("workoutComments") or []:
+                try:
+                    dt_created = parser.isoparse(c["dateCreated"])
+                    dt_str = dt_created.strftime("%m/%d/%Y")
+                    formatted = f" *{dt_str} {c['commenterName']}: {c['comment']}*"
+                    if c.get("isCoach"):
+                        coach_comments_list.append(formatted)
+                    else:
+                        athlete_comments_list.append(formatted)
+                except Exception:
+                    pass
 
-                record: dict[str, Any] = {
-                    "workoutId": workout_id,
-                    "Title": val_or_empty(w.get("title")),
-                    "WorkoutType": TP_WORKOUT_TYPE_MAP.get(
-                        w.get("workoutTypeValueId"), val_or_empty(w.get("userTags"))
-                    ),
-                    "WorkoutDescription": val_or_empty(w.get("description")),
-                    "PlannedDuration": val_or_empty(w.get("totalTimePlanned")),
-                    "PlannedDistanceInMeters": val_or_empty(w.get("distancePlanned")),
-                    "PlannedTSS": val_or_empty(w.get("tssPlanned")),
-                    "PlannedIF": val_or_empty(w.get("ifPlanned")),
-                    "PlannedElevation": val_or_empty(w.get("elevationGainPlanned")),
-                    "WorkoutDay": (
-                        w.get("workoutDay")[:10] if w.get("workoutDay") else ""
-                    ),
-                    "CoachComments": "\n".join(coach_comments_list),
-                    "DistanceInMeters": val_or_empty(w.get("distance")),
-                    "PowerAverage": val_or_empty(w.get("powerAverage")),
-                    "PowerMax": val_or_empty(w.get("powerMaximum")),
-                    "Energy": val_or_empty(w.get("energy")),
-                    "AthleteComments": "\n".join(athlete_comments_list),
-                    "TimeTotalInHours": val_or_empty(w.get("totalTime")),
-                    "VelocityAverage": val_or_empty(w.get("velocityAverage")),
-                    "VelocityMax": val_or_empty(w.get("velocityMaximum")),
-                    "CadenceAverage": val_or_empty(w.get("cadenceAverage")),
-                    "CadenceMax": val_or_empty(w.get("cadenceMaximum")),
-                    "HeartRateAverage": val_or_empty(w.get("heartRateAverage")),
-                    "HeartRateMax": val_or_empty(w.get("heartRateMaximum")),
-                    "TorqueAverage": val_or_empty(w.get("torqueAverage")),
-                    "TorqueMax": val_or_empty(w.get("torqueMaximum")),
-                    "IF": val_or_empty(w.get("if")),
-                    "TSS": val_or_empty(w.get("tssActual")),
-                    "Rpe": val_or_empty(w.get("rpe")),
-                    "Feeling": val_or_empty(w.get("feeling")),
-                    "Elevation": val_or_empty(w.get("elevationGain")),
-                }
-                for i in range(1, 11):
-                    record[f"HRZone{i}Minutes"] = ""
-                    record[f"PWRZone{i}Minutes"] = ""
+            record: dict[str, Any] = {
+                "workoutId": workout_id,
+                "Title": val_or_empty(w.get("title")),
+                "WorkoutType": TP_WORKOUT_TYPE_MAP.get(
+                    w.get("workoutTypeValueId"), val_or_empty(w.get("userTags"))
+                ),
+                "WorkoutDescription": val_or_empty(w.get("description")),
+                "PlannedDuration": val_or_empty(w.get("totalTimePlanned")),
+                "PlannedDistanceInMeters": val_or_empty(w.get("distancePlanned")),
+                "PlannedTSS": val_or_empty(w.get("tssPlanned")),
+                "PlannedIF": val_or_empty(w.get("ifPlanned")),
+                "PlannedElevation": val_or_empty(w.get("elevationGainPlanned")),
+                "WorkoutDay": (w.get("workoutDay")[:10] if w.get("workoutDay") else ""),
+                "CoachComments": "\n".join(coach_comments_list),
+                "DistanceInMeters": val_or_empty(w.get("distance")),
+                "PowerAverage": val_or_empty(w.get("powerAverage")),
+                "PowerMax": val_or_empty(w.get("powerMaximum")),
+                "Energy": val_or_empty(w.get("energy")),
+                "AthleteComments": "\n".join(athlete_comments_list),
+                "TimeTotalInHours": val_or_empty(w.get("totalTime")),
+                "VelocityAverage": val_or_empty(w.get("velocityAverage")),
+                "VelocityMax": val_or_empty(w.get("velocityMaximum")),
+                "CadenceAverage": val_or_empty(w.get("cadenceAverage")),
+                "CadenceMax": val_or_empty(w.get("cadenceMaximum")),
+                "HeartRateAverage": val_or_empty(w.get("heartRateAverage")),
+                "HeartRateMax": val_or_empty(w.get("heartRateMaximum")),
+                "TorqueAverage": val_or_empty(w.get("torqueAverage")),
+                "TorqueMax": val_or_empty(w.get("torqueMaximum")),
+                "IF": val_or_empty(w.get("if")),
+                "TSS": val_or_empty(w.get("tssActual")),
+                "Rpe": val_or_empty(w.get("rpe")),
+                "Feeling": val_or_empty(w.get("feeling")),
+                "Elevation": val_or_empty(w.get("elevationGain")),
+            }
+            for i in range(1, 11):
+                record[f"HRZone{i}Minutes"] = ""
+                record[f"PWRZone{i}Minutes"] = ""
 
-                total_time = w.get("totalTime")
-                if total_time and total_time > 0:
-                    self._populate_zone_analysis(token, athlete_id, workout_id, record)
+            total_time = w.get("totalTime")
+            if include_zones and total_time and total_time > 0:
+                self._populate_zone_analysis(token, athlete_id, workout_id, record)
 
-                records.append(record)
+            records.append(record)
 
-            return records
-        except PlatformAuthError:
-            raise
-        except Exception as exc:
-            logger.error(f"TP get_workouts error: {exc}")
-            return []
+        return records
 
     def _populate_zone_analysis(
         self,
@@ -548,7 +562,7 @@ class TrainingPeaksClient(ISportPlatform):
         payload = {"workoutId": workout_id, "viewingPersonId": athlete_id}
 
         try:
-            analysis_r = requests.post(
+            analysis_r = self._session.post(
                 ANALYSIS_URL,
                 headers=headers,
                 json=payload,
@@ -663,48 +677,39 @@ class TrainingPeaksClient(ISportPlatform):
             "Time in REM Sleep": "Time In REM Sleep",
         }
 
-        try:
-            logger.info(f"Fetching TP metrics from {start_date} to {end_date}")
-            response = requests.get(url, headers=headers, timeout=settings.API_TIMEOUT)
-            self._check_auth_response(response, context="get_metrics")
-            response.raise_for_status()
-            data = response.json()
-            if not isinstance(data, list):
-                logger.error(
-                    f"Unexpected TP metrics response type: {type(data).__name__}"
+        logger.info(f"Fetching TP metrics from {start_date} to {end_date}")
+        response = self._session.get(url, headers=headers, timeout=settings.API_TIMEOUT)
+        self._check_auth_response(response, context="get_metrics")
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data, list):
+            raise RuntimeError(
+                f"Unexpected TP metrics response type: {type(data).__name__}"
+            )
+
+        records: list[dict[str, Any]] = []
+        for day in data:
+            if not isinstance(day, dict):
+                continue
+            day_ts = day.get("timeStamp")
+            if not day_ts:
+                continue
+
+            for detail in day.get("details") or []:
+                if not isinstance(detail, dict):
+                    continue
+                label = label_map.get(detail.get("label", ""), detail.get("label", ""))
+                val = detail.get("value")
+                val_str = self._format_metric_value(label, val)
+                detail_ts = detail.get("time") or day_ts
+                records.append(
+                    {
+                        "Timestamp": detail_ts.replace("T", " "),
+                        "Type": label,
+                        "Value": val_str,
+                    }
                 )
-                return []
-
-            records: list[dict[str, Any]] = []
-            for day in data:
-                if not isinstance(day, dict):
-                    continue
-                day_ts = day.get("timeStamp")
-                if not day_ts:
-                    continue
-
-                for detail in day.get("details") or []:
-                    if not isinstance(detail, dict):
-                        continue
-                    label = label_map.get(
-                        detail.get("label", ""), detail.get("label", "")
-                    )
-                    val = detail.get("value")
-                    val_str = self._format_metric_value(label, val)
-                    detail_ts = detail.get("time") or day_ts
-                    records.append(
-                        {
-                            "Timestamp": detail_ts.replace("T", " "),
-                            "Type": label,
-                            "Value": val_str,
-                        }
-                    )
-            return records
-        except PlatformAuthError:
-            raise
-        except Exception as exc:
-            logger.error(f"TP get_metrics error: {exc}")
-            return []
+        return records
 
     @staticmethod
     def _format_metric_value(label: str, val: Any) -> str:
@@ -744,36 +749,32 @@ class TrainingPeaksClient(ISportPlatform):
         )
         headers = self._auth_headers()
 
-        try:
-            logger.info(f"Fetching TP Day Notes from {start_date} to {end_date}")
-            response = requests.get(url, headers=headers, timeout=settings.API_TIMEOUT)
-            self._check_auth_response(response, context="get_day_notes")
-            response.raise_for_status()
-            items = response.json()
-            if not isinstance(items, list):
-                return []
+        logger.info(f"Fetching TP Day Notes from {start_date} to {end_date}")
+        response = self._session.get(url, headers=headers, timeout=settings.API_TIMEOUT)
+        self._check_auth_response(response, context="get_day_notes")
+        response.raise_for_status()
+        items = response.json()
+        if not isinstance(items, list):
+            raise RuntimeError(
+                f"Unexpected TP day_notes response type: {type(items).__name__}"
+            )
 
-            notes: list[dict[str, Any]] = []
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                if item.get("workoutTypeValueId") == TP_DAY_NOTE_VALUE_ID:
-                    notes.append(
-                        {
-                            "note_id": item.get("workoutId"),
-                            "date": str(item.get("workoutDay") or "")[:10],
-                            "title": item.get("title", ""),
-                            "description": item.get("description", ""),
-                            "comments": item.get("workoutComments", []),
-                            "raw_data": item,
-                        }
-                    )
-            return notes
-        except PlatformAuthError:
-            raise
-        except Exception as exc:
-            logger.error(f"TP get_day_notes error: {exc}")
-            return []
+        notes: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if item.get("workoutTypeValueId") == TP_DAY_NOTE_VALUE_ID:
+                notes.append(
+                    {
+                        "note_id": item.get("workoutId"),
+                        "date": str(item.get("workoutDay") or "")[:10],
+                        "title": item.get("title", ""),
+                        "description": item.get("description", ""),
+                        "comments": item.get("workoutComments", []),
+                        "raw_data": item,
+                    }
+                )
+        return notes
 
     def upsert_day_note(
         self,

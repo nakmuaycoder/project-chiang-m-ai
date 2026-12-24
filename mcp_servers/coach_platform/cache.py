@@ -170,12 +170,12 @@ class CoachCache:
     ) -> list[dict[str, Any]]:
         """Query cached metrics within [start_date, end_date] inclusive."""
         start_prefix = start_date[:10]
-        end_limit = f"{end_date[:10]} 23:59:59"
+        end_prefix = end_date[:10]
         query = """
             SELECT data_json FROM metrics
-            WHERE substr(timestamp, 1, 10) >= ? AND timestamp <= ?
+            WHERE substr(timestamp, 1, 10) >= ? AND substr(timestamp, 1, 10) <= ?
         """
-        params: list[Any] = [start_prefix, end_limit]
+        params: list[Any] = [start_prefix, end_prefix]
         if metric_types:
             placeholders = ",".join("?" for _ in metric_types)
             query += f" AND lower(metric_type) IN ({placeholders})"

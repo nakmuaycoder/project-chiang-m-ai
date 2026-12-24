@@ -1,5 +1,6 @@
 """Unit tests for coach_platform.models."""
 
+import pytest
 from coach_platform.models import (
     RideWorkout,
     RunWorkout,
@@ -8,6 +9,7 @@ from coach_platform.models import (
     Workout,
     Zone,
 )
+from pydantic import ValidationError
 
 
 def test_type_inference_run():
@@ -91,3 +93,9 @@ def test_duration_parsing_and_moving_time():
         ],
     )
     assert workout.moving_time == 2700
+
+
+def test_step_rejects_non_positive_duration():
+    for bad in (0, -30, "0", "0s"):
+        with pytest.raises(ValidationError):
+            Step(duration=bad, zone={"z": "Z2"})

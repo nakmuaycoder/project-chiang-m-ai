@@ -151,6 +151,65 @@ def test_sync_data_returns_structured_auth_error(monkeypatch):
     assert "TP_AUTH_COOKIE" in res["action_required"]
 
 
+def test_sync_data_reports_provider_errors(tmp_path, monkeypatch):
+    cache = CoachCache(tmp_path / "cache.sqlite")
+    provider = MagicMock()
+    provider.get_workouts.side_effect = RuntimeError("HTTP 500")
+    provider.get_metrics.return_value = [
+        {"Timestamp": "2026-04-01 00:00:00", "Type": "HRV", "Value": "60"}
+    ]
+    provider.get_day_notes.return_value = []
+    monkeypatch.setattr(server, "_get_provider", lambda: provider)
+    monkeypatch.setattr(server, "_get_cache", lambda: cache)
+
+    res = server.sync_data("2026-04-01", "2026-04-07")
+    assert res["success"] is False
+    assert res["metrics_synced"] == 1
+    assert len(res["errors"]) == 1
+    assert res["errors"][0]["endpoint"] == "workouts"
+    assert "HTTP 500" in res["errors"][0]["error"]
+
+
+def test_calculate_daily_nutrition_evening_refreshes_live(tmp_path, monkeypatch):
+    cache = CoachCache(tmp_path / "cache.sqlite")
+    # Seed morning planned workout with no actuals yet
+    cache.upsert_workouts(
+        [
+            {
+                "workoutId": 42,
+                "WorkoutDay": "2026-04-05",
+                "Title": "Long Trail",
+                "WorkoutType": "Run",
+                "PlannedDuration": 2.0,
+                "PlannedTSS": 110.0,
+                "TimeTotalInHours": "",
+                "TSS": "",
+            }
+        ]
+    )
+    provider = MagicMock()
+    provider.get_workouts.return_value = [
+        {
+            "workoutId": 42,
+            "WorkoutDay": "2026-04-05",
+            "Title": "Long Trail",
+            "WorkoutType": "Run",
+            "PlannedDuration": 2.0,
+            "PlannedTSS": 110.0,
+            "TimeTotalInHours": 3.5,
+            "TSS": 210.0,
+            "Elevation": 1300.0,
+        }
+    ]
+    monkeypatch.setattr(server, "_get_provider", lambda: provider)
+    monkeypatch.setattr(server, "_get_cache", lambda: cache)
+
+    res = server.calculate_daily_nutrition("2026-04-05", mode="evening_actual")
+    provider.get_workouts.assert_called_once_with("2026-04-05", "2026-04-05")
+    assert res["actual_plan"]["total_dur"] == 3.5
+    assert res["delta"]["diner_rice_g"] > 0
+
+
 def test_bulk_upsert_day_notes_dry_run_and_live(monkeypatch):
     provider = MagicMock()
     provider.upsert_day_note.return_value = {

@@ -72,17 +72,34 @@ def _compact_workout(w: dict[str, Any]) -> dict[str, Any]:
 def _merge_workouts(
     primary: list[dict[str, Any]], fallback: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Merge cached and historical workouts without duplicating date+title entries."""
-    seen: set[tuple[str, str, str]] = set()
+    """Merge cached and historical workouts, preferring workoutId deduplication."""
+    seen_ids: set[str] = set()
+    seen_keys: set[tuple[str, str, str]] = set()
     merged: list[dict[str, Any]] = []
     for w in primary + fallback:
+        raw_id = w.get("workoutId") or w.get("workout_id")
+        if raw_id is not None and str(raw_id).strip() != "":
+            w_id = str(raw_id)
+            if w_id in seen_ids:
+                continue
+            seen_ids.add(w_id)
+            seen_keys.add(
+                (
+                    str(w.get("WorkoutDay") or "")[:10],
+                    str(w.get("WorkoutType") or "").lower(),
+                    str(w.get("Title") or "").strip().lower(),
+                )
+            )
+            merged.append(w)
+            continue
+
         key = (
             str(w.get("WorkoutDay") or "")[:10],
             str(w.get("WorkoutType") or "").lower(),
             str(w.get("Title") or "").strip().lower(),
         )
-        if key not in seen:
-            seen.add(key)
+        if key not in seen_keys:
+            seen_keys.add(key)
             merged.append(w)
     return merged
 
@@ -109,20 +126,41 @@ def sync_data(start_date: str, end_date: str) -> dict[str, Any]:
     try:
         provider = _get_provider()
         cache = _get_cache()
-        workouts = provider.get_workouts(start_date, end_date)
-        metrics = provider.get_metrics(start_date, end_date)
-        notes = provider.get_day_notes(start_date, end_date)
+        errors: list[dict[str, str]] = []
+        w_count = m_count = n_count = 0
 
-        w_count = cache.upsert_workouts(workouts)
-        m_count = cache.upsert_metrics(metrics)
-        n_count = cache.upsert_day_notes(notes)
+        try:
+            workouts = provider.get_workouts(start_date, end_date)
+            w_count = cache.upsert_workouts(workouts)
+        except PlatformAuthError:
+            raise
+        except Exception as exc:
+            errors.append({"endpoint": "workouts", "error": str(exc)})
+
+        try:
+            metrics = provider.get_metrics(start_date, end_date)
+            m_count = cache.upsert_metrics(metrics)
+        except PlatformAuthError:
+            raise
+        except Exception as exc:
+            errors.append({"endpoint": "metrics", "error": str(exc)})
+
+        try:
+            notes = provider.get_day_notes(start_date, end_date)
+            n_count = cache.upsert_day_notes(notes)
+        except PlatformAuthError:
+            raise
+        except Exception as exc:
+            errors.append({"endpoint": "day_notes", "error": str(exc)})
+
         return {
-            "success": True,
+            "success": len(errors) == 0,
             "start_date": start_date,
             "end_date": end_date,
             "workouts_synced": w_count,
             "metrics_synced": m_count,
             "day_notes_synced": n_count,
+            "errors": errors,
             "cache_db": str(cache.db_path),
         }
     except PlatformAuthError as exc:
@@ -193,7 +231,7 @@ def get_day_notes(
 def get_readiness_report(days: int = 30) -> dict[str, Any]:
     """Compute deterministic HRV/RHR/Sleep/PMC readiness report from cached data."""
     today = date.today()
-    pmc_start = (today - timedelta(days=max(days, 90))).isoformat()
+    pmc_start = (today - timedelta(days=max(days, 180))).isoformat()
     end_str = today.isoformat()
     cache = _get_cache()
     workouts = _merge_workouts(
@@ -258,10 +296,16 @@ def calculate_daily_nutrition(
 ) -> dict[str, Any]:
     """Calculate morning planned or evening actual-adjusted daily rice nutrition."""
     try:
-        workouts = _get_cache().get_workouts(date, date)
-        if not workouts:
+        cache = _get_cache()
+        if mode == "evening_actual":
+            # Always refresh from live platform in evening mode so actuals are fresh.
             workouts = _get_provider().get_workouts(date, date)
-            _get_cache().upsert_workouts(workouts)
+            cache.upsert_workouts(workouts)
+        else:
+            workouts = cache.get_workouts(date, date)
+            if not workouts:
+                workouts = _get_provider().get_workouts(date, date)
+                cache.upsert_workouts(workouts)
         return _compute_daily_nutrition(
             day_str=date,
             workouts=workouts,

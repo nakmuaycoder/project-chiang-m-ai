@@ -146,11 +146,16 @@ class Step(BaseModel):
     @classmethod
     def parse_duration(cls, v: Union[str, int]) -> int:
         if isinstance(v, int):
+            if v <= 0:
+                raise ValueError(f"Duration must be positive: {v}")
             return v
 
         v_clean = v.strip().lower()
         if v_clean.isdigit():
-            return int(v_clean)
+            total = int(v_clean)
+            if total <= 0:
+                raise ValueError(f"Duration must be positive: '{v}'")
+            return total
 
         pattern = re.compile(
             r"(?:(?P<h>\d+)\s*h)?\s*(?:(?P<m>\d+)\s*m)?\s*(?:(?P<s>\d+)\s*s)?"

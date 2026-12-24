@@ -153,7 +153,7 @@ def compute_readiness_report(
     rhr_daily = _extract_daily_metrics(metrics, RHR_TYPES)
     sleep_daily = _extract_daily_metrics(metrics, SLEEP_TYPES)
 
-    hrv_base = [v for d, v in hrv_daily.items() if baseline_start <= d <= ref_date]
+    hrv_base = [v for d, v in hrv_daily.items() if baseline_start <= d < recent_start]
     hrv_7d = [v for d, v in hrv_daily.items() if recent_start <= d <= ref_date]
     hrv_base_avg = _mean(hrv_base)
     hrv_base_std = _stddev(hrv_base)
@@ -167,7 +167,7 @@ def compute_readiness_report(
     ):
         hrv_z = round((hrv_7d_avg - hrv_base_avg) / hrv_base_std, 2)
 
-    rhr_base = [v for d, v in rhr_daily.items() if baseline_start <= d <= ref_date]
+    rhr_base = [v for d, v in rhr_daily.items() if baseline_start <= d < recent_start]
     rhr_7d = [v for d, v in rhr_daily.items() if recent_start <= d <= ref_date]
     rhr_base_avg = _mean(rhr_base)
     rhr_7d_avg = _mean(rhr_7d)
@@ -177,7 +177,9 @@ def compute_readiness_report(
         else None
     )
 
-    sleep_base = [v for d, v in sleep_daily.items() if baseline_start <= d <= ref_date]
+    sleep_base = [
+        v for d, v in sleep_daily.items() if baseline_start <= d < recent_start
+    ]
     sleep_7d = [v for d, v in sleep_daily.items() if recent_start <= d <= ref_date]
     sleep_7d_avg = _mean(sleep_7d)
     sleep_base_avg = _mean(sleep_base)
