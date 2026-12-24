@@ -14,7 +14,7 @@ STRENGTH_TIMEOUT = 30
 
 BLOCK_TYPES = {"WarmUp", "SingleExercise", "Superset", "Circuit", "CoolDown"}
 EQUAL_SET_BLOCKS = {"Superset", "Circuit"}
-INTEGER_PARAMS = {"Reps", "RepsPerSide", "Cals"}
+INTEGER_PARAMS = {"Reps", "RepsPerSide", "Cals", "RPE"}
 KNOWN_PARAMS = INTEGER_PARAMS | {
     "WeightKg",
     "WeightLb",
@@ -31,7 +31,6 @@ KNOWN_PARAMS = INTEGER_PARAMS | {
     "HeightM",
     "HeightIn",
     "HeightFt",
-    "RPE",
     "Watts",
     "VelocityMetersPerSec",
 }
