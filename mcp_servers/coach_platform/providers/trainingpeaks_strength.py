@@ -1,0 +1,346 @@
+"""Peaksware Strength v2 API client (StructuredStrength workouts)."""
+
+import re
+import uuid
+from datetime import date
+from typing import Any
+
+from coach_platform.config import logger, settings
+from coach_platform.providers.base import PlatformAuthError
+from coach_platform.providers.trainingpeaks import TrainingPeaksClient
+
+STRENGTH_API_BASE = "https://api.peakswaresb.com"
+STRENGTH_TIMEOUT = 30
+
+BLOCK_TYPES = {"WarmUp", "SingleExercise", "Superset", "Circuit", "CoolDown"}
+EQUAL_SET_BLOCKS = {"Superset", "Circuit"}
+INTEGER_PARAMS = {"Reps", "RepsPerSide", "Cals"}
+KNOWN_PARAMS = INTEGER_PARAMS | {
+    "WeightKg",
+    "WeightLb",
+    "WeightPerSideKg",
+    "WeightPerSideLb",
+    "WeightPercentage",
+    "Duration",
+    "DistanceMeters",
+    "DistanceKm",
+    "DistanceFt",
+    "DistanceYd",
+    "DistanceMiles",
+    "HeightCm",
+    "HeightM",
+    "HeightIn",
+    "HeightFt",
+    "RPE",
+    "Watts",
+    "VelocityMetersPerSec",
+}
+
+
+def _input_format(parameter: str) -> str:
+    return "Integer" if parameter in INTEGER_PARAMS else "Decimal"
+
+
+def _validate_blocks(blocks: list[dict[str, Any]]) -> None:
+    """Validate structured strength blocks before sending to Peaksware."""
+    if not blocks or not isinstance(blocks, list):
+        raise ValueError("At least one block with one exercise is required.")
+
+    for bi, block in enumerate(blocks):
+        if not isinstance(block, dict):
+            raise ValueError(f"block[{bi}] must be a dict.")
+        btype = block.get("type") or block.get("blockType") or "SingleExercise"
+        if btype not in BLOCK_TYPES:
+            raise ValueError(
+                f"block[{bi}].type {btype!r} is invalid. "
+                f"Allowed: {sorted(BLOCK_TYPES)}."
+            )
+        exercises = block.get("exercises") or []
+        if not exercises:
+            raise ValueError(f"block[{bi}] ({btype}) has no exercises.")
+
+        set_counts: list[int] = []
+        for ei, ex in enumerate(exercises):
+            if not isinstance(ex, dict):
+                raise ValueError(f"block[{bi}].exercises[{ei}] must be a dict.")
+            eid = str(ex.get("id") or ex.get("exercise_id") or "").strip()
+            if not eid:
+                raise ValueError(
+                    f"block[{bi}].exercises[{ei}] requires a non-empty exercise 'id'."
+                )
+            sets = ex.get("sets") or []
+            if not sets or not isinstance(sets, list):
+                raise ValueError(
+                    f"block[{bi}].exercises[{ei}] (id={eid}) requires non-empty 'sets'."
+                )
+            set_counts.append(len(sets))
+            for si, s in enumerate(sets):
+                if not isinstance(s, dict) or not s:
+                    raise ValueError(
+                        f"block[{bi}].exercises[{ei}].sets[{si}] must be a "
+                        "non-empty map of parameter -> value."
+                    )
+                unknown = [p for p in s if p not in KNOWN_PARAMS]
+                if unknown:
+                    raise ValueError(
+                        f"block[{bi}].exercises[{ei}].sets[{si}] has unknown "
+                        f"parameter(s) {unknown}. Allowed: {sorted(KNOWN_PARAMS)}."
+                    )
+
+        if btype in EQUAL_SET_BLOCKS and len(set(set_counts)) > 1:
+            raise ValueError(
+                f"block[{bi}] ({btype}) requires the same number of sets for every "
+                f"exercise (got {set_counts})."
+            )
+
+
+def _build_prescription(ex: dict[str, Any]) -> dict[str, Any]:
+    eid = str(ex.get("id") or ex.get("exercise_id")).strip()
+    sets_in: list[dict[str, Any]] = ex["sets"]
+
+    param_names: list[str] = []
+    for s in sets_in:
+        for p in s:
+            if p not in param_names:
+                param_names.append(p)
+
+    parameters = [
+        {"parameter": p, "inputFormat": _input_format(p)} for p in param_names
+    ]
+    built_sets = []
+    for s in sets_in:
+        param_values = [
+            {
+                "parameter": p,
+                "inputFormat": _input_format(p),
+                "prescribedValue": str(val),
+                "executedValue": None,
+                "id": str(uuid.uuid4()),
+            }
+            for p, val in s.items()
+        ]
+        built_sets.append(
+            {
+                "parameterValues": param_values,
+                "isComplete": False,
+                "setOrigin": "Prescribed",
+                "id": str(uuid.uuid4()),
+            }
+        )
+
+    prescription: dict[str, Any] = {
+        "exercise": {"id": eid},
+        "parameters": parameters,
+        "sets": built_sets,
+        "coachNotes": ex.get("coach_notes") or ex.get("coachNotes"),
+        "id": str(uuid.uuid4()),
+    }
+    if ex.get("title"):
+        prescription["exercise"]["title"] = ex["title"]
+    return prescription
+
+
+def build_strength_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Validate and convert simplified block definitions to Peaksware wire format."""
+    _validate_blocks(blocks)
+    built_blocks: list[dict[str, Any]] = []
+    for block in blocks:
+        btype = block.get("type") or block.get("blockType") or "SingleExercise"
+        prescriptions = [_build_prescription(ex) for ex in block["exercises"]]
+        title = block.get("title") or (
+            prescriptions[0]["exercise"].get("title") or btype
+        )
+        built_blocks.append(
+            {
+                "title": title,
+                "coachNotes": block.get("coach_notes") or block.get("coachNotes"),
+                "prescriptions": prescriptions,
+                "parameters": [],
+                "blockType": btype,
+                "isComplete": False,
+                "id": str(uuid.uuid4()),
+            }
+        )
+    return built_blocks
+
+
+class TrainingPeaksStrengthClient:
+    """Client for Peaksware Strength v2 API (`api.peakswaresb.com`)."""
+
+    def __init__(self, tp_client: TrainingPeaksClient | None = None):
+        self._tp = tp_client or TrainingPeaksClient()
+
+    def _headers(self, json_content: bool = False) -> dict[str, str]:
+        return self._tp._auth_headers(json_content=json_content)
+
+    def _check_auth(self, response: Any, context: str = "") -> None:
+        TrainingPeaksClient._check_auth_response(response, context=context)
+
+    def get_strength_workouts(
+        self, start_date: str, end_date: str
+    ) -> list[dict[str, Any]]:
+        """List StructuredStrength workouts in [start_date, end_date] inclusive."""
+        athlete_id = self._tp._get_athlete_id()
+        url = (
+            f"{STRENGTH_API_BASE}/rx/activity/v1/workouts/calendar/"
+            f"{athlete_id}/{start_date[:10]}/{end_date[:10]}"
+        )
+        logger.info(f"Fetching TP Strength v2 workouts from {start_date} to {end_date}")
+        response = self._tp._session.get(
+            url,
+            headers=self._headers(),
+            timeout=max(settings.API_TIMEOUT, STRENGTH_TIMEOUT),
+        )
+        self._check_auth(response, context="get_strength_workouts")
+        response.raise_for_status()
+        items = response.json()
+        if not isinstance(items, list):
+            raise RuntimeError(
+                f"Unexpected Strength v2 list response type: {type(items).__name__}"
+            )
+        return items
+
+    def get_strength_workout(self, workout_id: str | int) -> dict[str, Any]:
+        """Fetch full Strength v2 workout detail including blocks, sets, and files."""
+        url = f"{STRENGTH_API_BASE}/rx/activity/v1/workouts/{workout_id}"
+        response = self._tp._session.get(
+            url,
+            headers=self._headers(),
+            timeout=max(settings.API_TIMEOUT, STRENGTH_TIMEOUT),
+        )
+        self._check_auth(response, context=f"get_strength_workout {workout_id}")
+        response.raise_for_status()
+        payload = response.json()
+        if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+            return payload["data"]
+        return payload
+
+    def _guard_mutable_strength_workout(
+        self,
+        existing: dict[str, Any],
+        target_date: str | None = None,
+        action: str = "modify",
+    ) -> None:
+        today_str = date.today().isoformat()
+        wid = existing.get("id")
+
+        if target_date and target_date[:10] < today_str:
+            raise ValueError(
+                f"Safety guard: refusing to {action} strength workout {wid} "
+                f"to past date {target_date[:10]} (today is {today_str})."
+            )
+
+        prescribed_day = str(existing.get("prescribedDate") or "")[:10]
+        if prescribed_day and prescribed_day < today_str:
+            raise ValueError(
+                f"Safety guard: refusing to {action} past strength workout {wid} "
+                f"dated {prescribed_day} (today is {today_str})."
+            )
+
+        exec_dur = existing.get("executedDurationInSeconds")
+        completed_sets = (existing.get("snapshot") or {}).get("completedSets") or 0
+        if (
+            (exec_dur is not None and float(exec_dur) > 0)
+            or existing.get("completedDateTime")
+            or int(completed_sets) > 0
+        ):
+            raise ValueError(
+                f"Safety guard: refusing to {action} completed strength workout {wid}."
+            )
+
+    def upsert_strength_workout(self, workout: dict[str, Any]) -> dict[str, Any]:
+        """Create or update (full-document round-trip) a StructuredStrength workout."""
+        day_str = str(workout.get("date") or workout.get("prescribedDate") or "")[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", day_str):
+            raise ValueError(
+                f"Invalid or missing 'date' ({day_str!r}); expected YYYY-MM-DD."
+            )
+
+        blocks_wire = build_strength_blocks(workout.get("blocks") or [])
+        workout_id = workout.get("id") or workout.get("workout_id")
+        athlete_id = self._tp._get_athlete_id()
+
+        if workout_id is not None:
+            # Peaksware rejects partial payloads: GET full doc, mutate, POST back.
+            existing = self.get_strength_workout(workout_id)
+            self._guard_mutable_strength_workout(
+                existing, target_date=day_str, action="update"
+            )
+            payload = dict(existing)
+            payload["prescribedDate"] = day_str
+            if "title" in workout and workout["title"] is not None:
+                payload["title"] = str(workout["title"])
+            if "instructions" in workout and workout["instructions"] is not None:
+                payload["instructions"] = str(workout["instructions"])
+            payload["blocks"] = blocks_wire
+            action = "updated"
+        else:
+            payload = {
+                "calendarId": athlete_id,
+                "workoutType": "StructuredStrength",
+                "prescribedDate": day_str,
+                "title": str(workout.get("title") or "Strength Workout"),
+                "instructions": str(workout.get("instructions") or ""),
+                "blocks": blocks_wire,
+            }
+            if workout.get("order_on_day") is not None:
+                payload["orderOnDay"] = int(workout["order_on_day"])
+            action = "created"
+
+        url = f"{STRENGTH_API_BASE}/rx/activity/v1/workouts/save"
+        try:
+            logger.info(
+                f"{'Updating' if action == 'updated' else 'Creating'} "
+                f"TP Strength v2 workout '{payload.get('title')}' on {day_str}"
+            )
+            response = self._tp._session.post(
+                url,
+                headers=self._headers(json_content=True),
+                json=payload,
+                timeout=max(settings.API_TIMEOUT, STRENGTH_TIMEOUT),
+            )
+            self._check_auth(response, context="upsert_strength_workout")
+            response.raise_for_status()
+            data = response.json() if response.text else {}
+            saved_id = (
+                data.get("data", {}).get("id")
+                if isinstance(data, dict) and isinstance(data.get("data"), dict)
+                else (data.get("id") if isinstance(data, dict) else workout_id)
+            )
+            return {
+                "success": True,
+                "action": action,
+                "workout_id": saved_id or workout_id,
+                "date": day_str,
+            }
+        except PlatformAuthError:
+            raise
+        except Exception as exc:
+            logger.error(f"TP Strength v2 save error: {exc}")
+            return {
+                "success": False,
+                "action": action,
+                "workout_id": workout_id,
+                "error": str(exc),
+            }
+
+    def delete_strength_workout(self, workout_id: str | int) -> dict[str, Any]:
+        """Delete a mutable Strength v2 workout from Peaksware."""
+        existing = self.get_strength_workout(workout_id)
+        self._guard_mutable_strength_workout(existing, action="delete")
+
+        url = f"{STRENGTH_API_BASE}/rx/activity/v1/workouts/{workout_id}"
+        try:
+            response = self._tp._session.delete(
+                url,
+                headers=self._headers(),
+                timeout=max(settings.API_TIMEOUT, STRENGTH_TIMEOUT),
+            )
+            self._check_auth(response, context="delete_strength_workout")
+            response.raise_for_status()
+            return {"success": True, "action": "deleted", "workout_id": workout_id}
+        except PlatformAuthError:
+            raise
+        except Exception as exc:
+            logger.error(f"TP Strength v2 delete error: {exc}")
+            return {"success": False, "workout_id": workout_id, "error": str(exc)}

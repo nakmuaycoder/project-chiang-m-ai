@@ -25,6 +25,10 @@ from coach_platform.nutrition_engine import (
 )
 from coach_platform.providers.base import ISportPlatform, PlatformAuthError
 from coach_platform.providers.trainingpeaks import TrainingPeaksClient
+from coach_platform.providers.trainingpeaks_strength import (
+    TrainingPeaksStrengthClient,
+    build_strength_blocks,
+)
 
 mcp = FastMCP("coach-platform")
 
@@ -50,6 +54,13 @@ def _get_provider() -> ISportPlatform:
     platform = settings.COACH_PLATFORM.strip().lower()
     if platform == "trainingpeaks":
         return TrainingPeaksClient()
+    raise ValueError(f"Unsupported COACH_PLATFORM: {settings.COACH_PLATFORM!r}")
+
+
+def _get_strength_provider() -> TrainingPeaksStrengthClient:
+    platform = settings.COACH_PLATFORM.strip().lower()
+    if platform == "trainingpeaks":
+        return TrainingPeaksStrengthClient()
     raise ValueError(f"Unsupported COACH_PLATFORM: {settings.COACH_PLATFORM!r}")
 
 
@@ -521,6 +532,80 @@ def bulk_upsert_day_notes(
         "results": results,
         "errors": validation_errors,
     }
+
+
+@mcp.tool()
+def get_strength_workouts(start_date: str, end_date: str) -> list[dict[str, Any]]:
+    """List TrainingPeaks Strength v2 (StructuredStrength) workouts in a date range."""
+    try:
+        return _get_strength_provider().get_strength_workouts(start_date, end_date)
+    except PlatformAuthError as exc:
+        return [_auth_error_payload(exc)]
+
+
+@mcp.tool()
+def get_strength_workout(workout_id: str | int) -> dict[str, Any]:
+    """Fetch full detail (blocks, prescriptions, sets) for a Strength v2 workout."""
+    try:
+        return _get_strength_provider().get_strength_workout(workout_id)
+    except PlatformAuthError as exc:
+        return _auth_error_payload(exc)
+
+
+@mcp.tool()
+def upsert_strength_workout(
+    workout: dict[str, Any],
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """Validate and create/update a Strength v2 workout (defaults to dry_run=True)."""
+    if not isinstance(workout, dict):
+        return {"success": False, "error": "workout must be a dict."}
+    try:
+        day_str = str(workout.get("date") or workout.get("prescribedDate") or "")[:10]
+        if not day_str:
+            raise ValueError("Missing required 'date' (YYYY-MM-DD).")
+        blocks_wire = build_strength_blocks(workout.get("blocks") or [])
+    except ValueError as exc:
+        return {"success": False, "dry_run": dry_run, "error": str(exc)}
+
+    workout_id = workout.get("id") or workout.get("workout_id")
+    if dry_run:
+        return {
+            "dry_run": True,
+            "action": "update" if workout_id is not None else "create",
+            "workout_id": workout_id,
+            "date": day_str,
+            "title": str(workout.get("title") or "Strength Workout"),
+            "blocks_count": len(blocks_wire),
+        }
+
+    try:
+        return _get_strength_provider().upsert_strength_workout(workout)
+    except PlatformAuthError as exc:
+        return _auth_error_payload(exc)
+    except ValueError as exc:
+        return {"success": False, "workout_id": workout_id, "error": str(exc)}
+
+
+@mcp.tool()
+def delete_strength_workout(
+    workout_id: str | int,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """Delete a mutable Strength v2 workout (defaults to dry_run=True)."""
+    if dry_run:
+        return {
+            "dry_run": True,
+            "action": "delete",
+            "workout_id": workout_id,
+            "message": "Dry run: no strength workout deleted.",
+        }
+    try:
+        return _get_strength_provider().delete_strength_workout(workout_id)
+    except PlatformAuthError as exc:
+        return _auth_error_payload(exc)
+    except ValueError as exc:
+        return {"success": False, "workout_id": workout_id, "error": str(exc)}
 
 
 def main() -> None:
