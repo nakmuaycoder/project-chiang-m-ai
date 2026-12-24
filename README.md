@@ -170,7 +170,6 @@ All write tools default to **`dry_run=True`**, validate workouts with Pydantic b
 │       ├── trainingpeaks.py        # TrainingPeaks REST client
 │       ├── trainingpeaks_strength.py
 │       └── exercises.json
-├── docs/seasonal_planning_prompt.md
 └── tests/
 ```
 
