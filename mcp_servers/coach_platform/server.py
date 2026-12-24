@@ -333,7 +333,11 @@ def bulk_upsert_workouts(
     workouts: list[dict[str, Any]],
     dry_run: bool = True,
 ) -> dict[str, Any]:
-    """Validate and create/update planned workouts (defaults to dry_run=True)."""
+    """Validate and create/update planned workouts (defaults to dry_run=True).
+
+    Note: legacy Strength v1 (`WeightTraining`/`Strength`) is deprecated here;
+    use `upsert_strength_workout` (Peaksware Strength v2) instead.
+    """
     validated: list[tuple[Any, str | int | None]] = []
     validation_errors: list[dict[str, Any]] = []
 

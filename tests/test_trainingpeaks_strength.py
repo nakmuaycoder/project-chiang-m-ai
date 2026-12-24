@@ -198,3 +198,19 @@ def test_strength_mcp_tools_dry_run_and_auth_error(monkeypatch):
     provider.get_strength_workouts.side_effect = PlatformAuthError("HTTP 401")
     err = server.get_strength_workouts(future, future)
     assert err[0]["error"] == "auth_expired"
+
+
+def test_legacy_strength_v1_emits_deprecation_warning():
+    from coach_platform.models import StrengthWorkout
+
+    with pytest.warns(DeprecationWarning, match="StrengthWorkout.*deprecated"):
+        StrengthWorkout(
+            name="Old Strength",
+            description="Legacy",
+            blocks=[
+                {
+                    "name": "Core",
+                    "exercises": [{"name": "Plank", "sets": 3, "reps": "45s"}],
+                }
+            ],
+        )

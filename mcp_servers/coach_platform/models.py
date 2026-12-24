@@ -1,6 +1,7 @@
 """Pydantic workout models, zone definitions, and validation helpers."""
 
 import re
+import warnings
 from enum import Enum
 from typing import Annotated, Dict, List, Literal, Optional, Union
 
@@ -289,7 +290,12 @@ class StrengthBlock(BaseModel):
 
 
 class StrengthWorkout(BaseModel):
-    """Complete strength training workout."""
+    """[DEPRECATED] Legacy plain-text strength workout model.
+
+    Use Peaksware Strength v2 (`upsert_strength_workout` /
+    `TrainingPeaksStrengthClient`) instead, which tracks structured exercises,
+    sets, reps, weights, and compliance.
+    """
 
     name: str
     start_date_local: Optional[str] = None
@@ -304,6 +310,16 @@ class StrengthWorkout(BaseModel):
         default=None,
         description="The original macro-plan workout before adaptation",
     )
+
+    @model_validator(mode="after")
+    def _warn_deprecated(self):
+        warnings.warn(
+            "Legacy StrengthWorkout (v1 plain-text) is deprecated; "
+            "use Strength v2 (`upsert_strength_workout`) instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self
 
     def to_intervals_description(self) -> str:
         """Convert to readable plain-text format."""

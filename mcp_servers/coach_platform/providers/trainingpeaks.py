@@ -232,6 +232,11 @@ class TrainingPeaksClient(ISportPlatform):
             if workout.elevation_gain_planned is not None:
                 payload["elevationGainPlanned"] = workout.elevation_gain_planned
         else:
+            logger.warning(
+                "Deprecated: pushing legacy Strength v1 plain-text workout "
+                f"'{workout.name}' via /fitness/v6. Use upsert_strength_workout "
+                "(Strength v2) instead."
+            )
             if workout.estimated_duration:
                 payload["totalTimePlanned"] = workout.estimated_duration / 3600.0
 
