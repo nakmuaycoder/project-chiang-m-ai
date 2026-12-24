@@ -46,8 +46,13 @@ KNOWN_PARAMS = (
 
 
 def validate_iso_date(value: Any, field_name: str = "date") -> str:
-    """Validate that value is a real calendar date in YYYY-MM-DD format."""
-    text = str(value or "")[:10]
+    """Validate that value is a real calendar date in YYYY-MM-DD (or ISO timestamp)."""
+    full = str(value or "").strip()
+    if len(full) < 10 or (len(full) > 10 and full[10] not in ("T", " ")):
+        raise ValueError(
+            f"Invalid {field_name} {value!r}; expected real YYYY-MM-DD date."
+        )
+    text = full[:10]
     try:
         parsed = date.fromisoformat(text)
     except ValueError as exc:
@@ -433,7 +438,11 @@ class TrainingPeaksStrengthClient:
             workout.get("date") or workout.get("prescribedDate"), field_name="date"
         )
         blocks_wire = build_strength_blocks(workout.get("blocks") or [])
-        raw_id = workout.get("id") or workout.get("workout_id")
+        raw_id = (
+            workout.get("id")
+            if workout.get("id") is not None
+            else workout.get("workout_id")
+        )
         workout_id = validate_workout_id(raw_id) if raw_id is not None else None
         athlete_id = self._tp._get_athlete_id()
 

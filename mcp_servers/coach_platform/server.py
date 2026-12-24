@@ -590,7 +590,11 @@ def upsert_strength_workout(
         day_str = validate_future_or_today_date(
             workout.get("date") or workout.get("prescribedDate"), field_name="date"
         )
-        raw_id = workout.get("id") or workout.get("workout_id")
+        raw_id = (
+            workout.get("id")
+            if workout.get("id") is not None
+            else workout.get("workout_id")
+        )
         workout_id = validate_workout_id(raw_id) if raw_id is not None else None
         blocks_wire = build_strength_blocks(workout.get("blocks") or [])
     except ValueError as exc:

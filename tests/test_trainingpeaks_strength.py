@@ -256,6 +256,15 @@ def test_strength_guards_invalid_dates_past_completed_and_type(_mock_ath, _mock_
         )
     with pytest.raises(ValueError, match="Invalid date"):
         client.upsert_strength_workout({"date": "abc", "blocks": _sample_blocks()})
+    with pytest.raises(ValueError, match="Invalid date"):
+        client.upsert_strength_workout(
+            {"date": "2026-12-30garbage", "blocks": _sample_blocks()}
+        )
+    # Empty id="" must fail validation instead of silently creating a new workout
+    with pytest.raises(ValueError, match="must not be empty"):
+        client.upsert_strength_workout(
+            {"id": "", "date": _future(2), "blocks": _sample_blocks()}
+        )
 
     # Past workout rejected on update & delete
     past_r = MagicMock()
@@ -369,13 +378,21 @@ def test_strength_mcp_tools_dry_run_validation_and_errors(monkeypatch):
     provider.upsert_strength_workout.assert_not_called()
 
     # Invalid & past dates fail even in dry_run=True
-    for bad_date in ("2026-02-30", "yesterday", _past(2)):
+    for bad_date in ("2026-02-30", "2026-12-30garbage", "yesterday", _past(2)):
         res_bad = server.upsert_strength_workout(
             {"date": bad_date, "title": "Core", "blocks": _sample_blocks()},
             dry_run=True,
         )
         assert res_bad["success"] is False
         assert "error" in res_bad
+
+    # Empty id="" must fail validation even in dry_run=True
+    res_empty_id = server.upsert_strength_workout(
+        {"id": "", "date": future, "title": "Core", "blocks": _sample_blocks()},
+        dry_run=True,
+    )
+    assert res_empty_id["success"] is False
+    assert "empty" in res_empty_id["error"]
 
     dry_del = server.delete_strength_workout("123")
     assert dry_del["dry_run"] is True
