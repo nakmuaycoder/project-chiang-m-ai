@@ -11,7 +11,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/nakmuaycoder/freeMobileSMS.git",
+        "freeMobileSMS[mcp] @ git+https://github.com/nakmuaycoder/freeMobileSMS.git",
         "free-mobile-sms-mcp"
       ]
     }
