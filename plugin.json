@@ -1,0 +1,11 @@
+{
+  "name": "gemini-coach",
+  "displayName": "Gemini Coach",
+  "description": "AI endurance coaching plugin for TrainingPeaks sync, HRV-guided daily adaptation, annual season planning, Hom Mali rice nutrition, and multilingual Free Mobile SMS alerts.",
+  "version": "2.0.0",
+  "suggestedPrompts": [
+    "Audit my season history and co-design my annual training plan",
+    "Run my morning readiness check and adapt today's workout",
+    "Calculate tonight's Hom Mali rice adjustment and check my weight trend"
+  ]
+}
