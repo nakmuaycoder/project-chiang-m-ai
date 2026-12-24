@@ -24,7 +24,7 @@ Grounded in `src/project_chiang_m_ai/nutrition.py`:
 
 ## Hard Guardrails
 
-- Follow all rules in `rules/AGENTS.md`: explicit `dry_run=True` preview for **every** write (`bulk_upsert_day_notes`) and **every** SMS send (`send_multilang_sms`, `send_sms` — note server default is `dry_run=False`). Apply with `dry_run=False` only after explicit user confirmation, unless the user explicitly requested auto mode in this turn.
+- Follow all rules in `rules/AGENTS.md`: explicit `dry_run=True` preview for **every** write (`bulk_upsert_day_notes`) and **every** SMS send (`send_sms` — note server default is `dry_run=False`). Apply with `dry_run=False` only after explicit user confirmation, unless the user explicitly requested auto mode in this turn.
 - On `auth_expired` / `PlatformAuthError`, **stop immediately**, do not invent data or fall back to another platform, notify the user clearly, and trigger/offer an alert via `send_sms`.
 - **Never** cut intra-workout carbs or post-long-run recovery fueling, even when reducing baseline carbs.
 
@@ -47,10 +47,10 @@ Run **after** `daily-adaptation` so fueling reflects today's adapted workout(s).
 3. **Preview TrainingPeaks Day Note & Multilingual SMS**:
    - Call `list_recipients()` to inspect configured Free Mobile recipients and language mappings (`fr`, `en`, `th`).
    - Preview the TP Day Note via `bulk_upsert_day_notes(notes, dry_run=True)`.
-   - Preview localized messages (`fr`, `en`, `th`) via `send_multilang_sms(messages_by_lang, dry_run=True)`.
+   - Preview localized messages by calling `send_sms(message=..., recipient="<lang or name>", dry_run=True)` once per language/recipient (e.g., one call with `recipient="fr"` and one call with `recipient="th"` for bilingual nutrition SMS).
 4. **Confirm & Send**:
    - Show the exact note and SMS previews to the user.
-   - Only call `bulk_upsert_day_notes(..., dry_run=False)` and `send_multilang_sms(..., dry_run=False)` after explicit user confirmation (or explicit auto mode request).
+   - Only call `bulk_upsert_day_notes(..., dry_run=False)` and `send_sms(message=..., recipient="<lang or name>", dry_run=False)` after explicit user confirmation (or explicit auto mode request).
 
 ---
 
@@ -73,13 +73,14 @@ Reconcile today's actual effort, adjust **dinner** rice, and check the long-term
    - If helpful for rice-cooker prep, call `calculate_daily_nutrition(tomorrow, mode="morning_plan")` and include tomorrow's estimated total dry/cooked Hom Mali rice.
 5. **Preview & send evening SMS**:
    - Call `list_recipients()` if recipients/languages are not yet verified in this turn.
-   - Preview via `send_multilang_sms(messages_by_lang, dry_run=True)`.
+   - Preview localized SMS via `send_sms(message=..., recipient="<lang or name>", dry_run=True)` (e.g., one call for `"fr"`, one call for `"th"`).
    - Apply with `dry_run=False` only after explicit user confirmation (or explicit auto mode request).
 
 ---
 
 ## Recipients & Free Mobile SMS Hygiene
 
-- Always check `list_recipients()` before dispatching multi-language alerts (`fr`, `en`, `th`) or targeted `send_sms(message, recipient=..., dry_run=True)`.
+- Always check `list_recipients()` before dispatching SMS notifications via `send_sms(message=..., recipient="<lang or name>", dry_run=True)`.
+- The `recipient` parameter accepts `"all"`, an optional recipient `name`/alias, a language code (`"fr"`, `"th"`, `"en"`), or an index — it does **not** accept a raw `user_id`. For multilingual alerts (e.g., FR + TH), make one `send_sms` call per target language/recipient.
 - **Sanitization (Free Mobile API stability)**: strip emojis and 4-byte Unicode characters (use plain bracketed tags like `[RIZ]`, `[PLAN]`, `[Matin]`, `[Effort]`, `[Midi]`, `[16h]`, `[Soir]`, `[Total]`), and collapse blank lines (`\n\n` → `\n`).
 - **No-secret rule**: never include API keys, `TP_AUTH_COOKIE`, Free Mobile pass/credentials, or tokens in SMS texts, Day Notes, or chat outputs.

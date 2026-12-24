@@ -22,8 +22,7 @@ Use only these exact tool names across workflows:
   - Analysis & nutrition: `get_readiness_report(days=30)`, `get_weight_trend(days=28)`, `get_season_summary(start_date, end_date, group_by="week"|"month")`, `calculate_daily_nutrition(date, mode="morning_plan"|"evening_actual", base_rice_meal=None, base_oats=None)`
   - Writes: `bulk_upsert_workouts(workouts, dry_run=True)`, `bulk_upsert_workouts_from_file(file_path, dry_run=True)`, `delete_workout(workout_id, dry_run=True)`, `bulk_upsert_day_notes(notes, dry_run=True)`
 - **`free-mobile-sms` MCP**:
-  - `send_sms(message, recipient=None, dry_run=False)`
-  - `send_multilang_sms(messages_by_lang, dry_run=False)`
+  - `send_sms(message, recipient=None, dry_run=False)` (`recipient` accepts `"all"`, an optional recipient `name`/alias, language code `"fr"`/`"th"`/`"en"`, or index — never a raw `user_id`)
   - `list_recipients()`
 
 ## Strict Safety Rules
@@ -38,9 +37,8 @@ Use only these exact tool names across workflows:
      - `bulk_upsert_workouts_from_file(file_path, dry_run=True)`
      - `bulk_upsert_day_notes(notes, dry_run=True)`
      - `delete_workout(workout_id, dry_run=True)`
-     - `send_sms(message, recipient=None, dry_run=True)`
-     - `send_multilang_sms(messages_by_lang, dry_run=True)`
-   - **Important**: Note that `send_sms` and `send_multilang_sms` default to `dry_run=False` on the server, so you **must explicitly pass `dry_run=True`** when previewing SMS sends.
+     - `send_sms(message=..., recipient="<lang or name>", dry_run=True)` (for multilingual nutrition SMS, issue one `send_sms` call per language/recipient, e.g., `"fr"` and `"th"`)
+   - **Important**: Note that `send_sms` defaults to `dry_run=False` on the server, so you **must explicitly pass `dry_run=True`** when previewing SMS sends.
    - Present a clear preview (diff table, note text, or SMS text) and require **explicit user confirmation** before calling any mutating or messaging tool with `dry_run=False`, unless the user explicitly requested auto mode in the current turn.
 
 3. **Token-Efficient Bulk Tools, Cache & Summaries**
