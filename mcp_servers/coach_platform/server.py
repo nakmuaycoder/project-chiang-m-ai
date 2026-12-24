@@ -29,6 +29,9 @@ from coach_platform.providers.trainingpeaks_strength import (
     TrainingPeaksStrengthClient,
     build_strength_blocks,
 )
+from coach_platform.providers.trainingpeaks_strength import (
+    search_exercises as _search_exercises,
+)
 
 mcp = FastMCP("coach-platform")
 
@@ -536,6 +539,19 @@ def bulk_upsert_day_notes(
         "results": results,
         "errors": validation_errors,
     }
+
+
+@mcp.tool()
+def search_exercises(
+    query: str = "",
+    muscle_group: str | None = None,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """Search the offline Peaksware exercise library (returns IDs and native params)."""
+    try:
+        return _search_exercises(query=query, muscle_group=muscle_group, limit=limit)
+    except ValueError as exc:
+        return {"count": 0, "exercises": [], "error": str(exc)}
 
 
 @mcp.tool()

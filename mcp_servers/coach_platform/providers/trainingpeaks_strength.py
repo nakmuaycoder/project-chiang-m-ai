@@ -1,8 +1,11 @@
 """Peaksware Strength v2 API client (StructuredStrength workouts)."""
 
+import json
 import re
 import uuid
 from datetime import date
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from coach_platform.config import logger, settings
@@ -36,6 +39,58 @@ KNOWN_PARAMS = INTEGER_PARAMS | {
 }
 
 
+@lru_cache(maxsize=1)
+def _load_exercise_catalogue() -> dict[str, dict[str, Any]]:
+    """Load the compact offline Peaksware exercise catalogue keyed by string ID."""
+    path = Path(__file__).resolve().parent / "exercises.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def search_exercises(
+    query: str = "",
+    muscle_group: str | None = None,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """Search the built-in Peaksware exercise library offline (no API call)."""
+    q = (query or "").strip().lower()
+    mg = (muscle_group or "").strip().lower()
+    limit = max(1, min(int(limit or 20), 100))
+    if not q and not mg:
+        raise ValueError("Provide a search 'query' or a 'muscle_group'.")
+
+    catalogue = _load_exercise_catalogue()
+    matches: list[dict[str, Any]] = []
+    for ex in catalogue.values():
+        title = ex.get("title", "")
+        if q and q not in title.lower():
+            continue
+        if mg:
+            groups = " ".join(
+                ex.get("muscle_groups", []) + ex.get("secondary_muscle_groups", [])
+            ).lower()
+            if mg not in groups:
+                continue
+        matches.append(
+            {
+                "id": ex["id"],
+                "title": title,
+                "muscle_groups": ex.get("muscle_groups", []),
+                "parameters": ex.get("parameters", []),
+            }
+        )
+
+    if q:
+        matches.sort(
+            key=lambda e: (
+                e["title"].lower() != q,
+                not e["title"].lower().startswith(q),
+                e["title"].lower(),
+            )
+        )
+    matches = matches[:limit]
+    return {"count": len(matches), "exercises": matches}
+
+
 def _input_format(parameter: str) -> str:
     return "Integer" if parameter in INTEGER_PARAMS else "Decimal"
 
@@ -58,6 +113,7 @@ def _validate_blocks(blocks: list[dict[str, Any]]) -> None:
         if not exercises:
             raise ValueError(f"block[{bi}] ({btype}) has no exercises.")
 
+        catalogue = _load_exercise_catalogue()
         set_counts: list[int] = []
         for ei, ex in enumerate(exercises):
             if not isinstance(ex, dict):
@@ -66,6 +122,11 @@ def _validate_blocks(blocks: list[dict[str, Any]]) -> None:
             if not eid:
                 raise ValueError(
                     f"block[{bi}].exercises[{ei}] requires a non-empty exercise 'id'."
+                )
+            if eid not in catalogue:
+                raise ValueError(
+                    f"block[{bi}].exercises[{ei}] id {eid!r} not found in the "
+                    "Peaksware exercise library. Call search_exercises() first."
                 )
             sets = ex.get("sets") or []
             if not sets or not isinstance(sets, list):
@@ -134,8 +195,10 @@ def _build_prescription(ex: dict[str, Any]) -> dict[str, Any]:
         "coachNotes": ex.get("coach_notes") or ex.get("coachNotes"),
         "id": str(uuid.uuid4()),
     }
-    if ex.get("title"):
-        prescription["exercise"]["title"] = ex["title"]
+    catalogue = _load_exercise_catalogue()
+    title = ex.get("title") or catalogue.get(eid, {}).get("title")
+    if title:
+        prescription["exercise"]["title"] = title
     return prescription
 
 

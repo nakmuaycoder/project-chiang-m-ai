@@ -10,6 +10,7 @@ from coach_platform.providers.trainingpeaks import TrainingPeaksClient
 from coach_platform.providers.trainingpeaks_strength import (
     TrainingPeaksStrengthClient,
     build_strength_blocks,
+    search_exercises,
 )
 
 
@@ -47,26 +48,37 @@ def test_build_strength_blocks_valid_and_validation_errors():
     assert len(presc["sets"]) == 3
     assert presc["sets"][0]["parameterValues"][0]["prescribedValue"] == "10"
 
-    # Unknown parameter rejected
+    # Unknown exercise ID rejected locally (prevents Peaksware HTTP 500)
+    with pytest.raises(ValueError, match="not found in the Peaksware"):
+        build_strength_blocks(
+            [
+                {
+                    "type": "SingleExercise",
+                    "exercises": [{"id": "999999999", "sets": [{"Reps": 10}]}],
+                }
+            ]
+        )
+
+    # Unknown parameter rejected (using valid catalogue ID 5218)
     with pytest.raises(ValueError, match="unknown parameter"):
         build_strength_blocks(
             [
                 {
                     "type": "SingleExercise",
-                    "exercises": [{"id": "1", "sets": [{"Foo": 1}]}],
+                    "exercises": [{"id": "5218", "sets": [{"Foo": 1}]}],
                 }
             ]
         )
 
-    # Superset mismatched set counts rejected
+    # Superset mismatched set counts rejected (using valid catalogue IDs)
     with pytest.raises(ValueError, match="same number of sets"):
         build_strength_blocks(
             [
                 {
                     "type": "Superset",
                     "exercises": [
-                        {"id": "1", "sets": [{"Reps": 10}, {"Reps": 10}]},
-                        {"id": "2", "sets": [{"Reps": 10}]},
+                        {"id": "5218", "sets": [{"Reps": 10}, {"Reps": 10}]},
+                        {"id": "144", "sets": [{"Reps": 10}]},
                     ],
                 }
             ]
@@ -214,3 +226,16 @@ def test_legacy_strength_v1_emits_deprecation_warning():
                 }
             ],
         )
+
+
+def test_search_exercises_offline():
+    res = search_exercises(query="goblet squat", limit=5)
+    assert res["count"] >= 1
+    assert res["exercises"][0]["title"] == "Goblet Squat"
+    assert res["exercises"][0]["id"] == "144"
+    assert "Reps" in res["exercises"][0]["parameters"]
+
+    # Via MCP tool wrapper
+    err = server.search_exercises(query="", muscle_group=None)
+    assert err["count"] == 0
+    assert "error" in err
