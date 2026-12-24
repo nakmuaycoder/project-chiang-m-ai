@@ -33,8 +33,9 @@ TrainingPeaks TSS (`rTSS`/`hrTSS`) systematically underestimates mechanical and 
 
 ## Platform Safety & Write Guardrails
 - **Immutable history**: Never modify or delete past workouts or any workout with `totalTime > 0`.
-- **Mandatory preview**: Always run `dry_run=True` before every write (`bulk_upsert_workouts`, `bulk_upsert_workouts_from_file`, `upsert_strength_workout`, `bulk_upsert_day_notes`), delete (`delete_workout`, `delete_strength_workout`), or SMS (`send_sms` — note server default is `dry_run=False`).
-- **Explicit confirmation**: Apply with `dry_run=False` only after explicit user confirmation, unless auto mode was explicitly requested in the current turn.
+- **Mandatory preview**: Always run `dry_run=True` before every write (`bulk_upsert_workouts`, `bulk_upsert_workouts_from_file`, `upsert_strength_workout`, `bulk_upsert_day_notes`), delete (`delete_workout`, `delete_strength_workout`), or final/multilingual SMS (`send_sms` — note server default is `dry_run=False`).
+- **Explicit confirmation**: Push **nothing** to TrainingPeaks and apply with `dry_run=False` only after explicit user confirmation, unless auto mode was explicitly requested in the current turn.
+- **Scheduled Ping-to-Confirm Exception (Option A)**: During a scheduled/unattended run, the agent may send **one** short ping SMS with `dry_run=False` **strictly to the athlete's own recipient** (e.g., `recipient="fr"` or athlete alias — never to secondary/household recipients) to notify them that a proposal is waiting in Antigravity for confirmation (or that `TP_AUTH_COOKIE` expired). All TrainingPeaks writes and final nutrition SMS still wait for confirmation.
 - **Auth failure (`auth_expired` / `PlatformAuthError`)**: Stop immediately. Never invent data or fall back to another platform. Notify the user that `TP_AUTH_COOKIE` must be refreshed and send/offer a secret-free alert via `send_sms`.
 
 ## Free Mobile SMS Hygiene

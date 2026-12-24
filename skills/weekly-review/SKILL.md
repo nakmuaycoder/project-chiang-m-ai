@@ -55,7 +55,7 @@ If compliance dropped, fatigue spiked, or a key session failed, classify the pri
 2. If everything is on track, state **"No changes to S+1"** and perform **zero TP writes**.
 3. If adjustments are needed:
    - Fetch `detail="full"` only for the targeted future uncompleted workouts.
-   - Preserve `workout_id`, original workout details in `description`, and concise rationale (or create `[SUGGESTION]` alternatives if preferred by the athlete). Use `upsert_strength_workout(..., dry_run=True)` when adjusting structured Monday strength sessions.
+   - Preserve `workout_id`, original workout details in `description`, and concise rationale. Use `upsert_strength_workout(..., dry_run=True)` when adjusting structured Monday strength sessions.
    - Preview via `bulk_upsert_workouts(workouts, dry_run=True)` with a Before / After table.
    - Apply with `dry_run=False` only after explicit confirmation (or auto mode).
    - If the mismatch is structural across multiple weeks, recommend updating `data/season_plan.json` via `season-planner`.

@@ -32,11 +32,10 @@ Manage daily endurance fueling around the athlete's Hom Mali / Khao Niao rice mo
 
 ## Morning Pass (`morning_plan`)
 
-Run **after** `daily-adaptation` so fueling reflects today's adapted workout(s).
+Run **after** `daily-adaptation` (either directly when readiness is **Green**, or right after the athlete confirms and applies an Amber/Red workout update) so fueling reflects today's single active workout on TrainingPeaks.
 
-1. **Calculate plan (with `[SUGGESTION]` Double-Count Guard)**:
+1. **Calculate plan**:
    - Call `calculate_daily_nutrition(date, mode="morning_plan", base_rice_meal=None, base_oats=None)` (pass explicit integers only when overriding defaults).
-   - If a `[SUGGESTION]` workout coexists with an original planned workout on `date`, verify that the engine did not double-count both sessions' duration/TSS/`D+`. If double-counted, flag it explicitly and report the fueling tier matching the **single chosen session**.
 2. **Output concise fueling breakdown**:
    - Load category, planned duration, `TSS`, and `D+`
    - Breakfast: rolled oats (`g`) — note skipped-breakfast reallocation rule if applicable
@@ -50,7 +49,7 @@ Run **after** `daily-adaptation` so fueling reflects today's adapted workout(s).
    - Preview the Day Note via `bulk_upsert_day_notes(notes, dry_run=True)` (preserving any existing RPE/readiness notes on that date).
    - Preview localized messages via `send_sms(message=..., recipient="<lang or name>", dry_run=True)` — one call per target language/recipient (e.g., `"fr"` and `"th"`), stripped of emojis/4-byte Unicode with plain tags (`[RIZ]`, `[Matin]`, `[Effort]`, `[Midi]`, `[16h]`, `[Soir]`, `[Total]`).
 4. **Confirm & Apply**:
-   - Show exact previews and call `dry_run=False` only after explicit user confirmation (or explicit auto mode request).
+   - Show exact previews and call `dry_run=False` (`bulk_upsert_day_notes` + `send_sms` per recipient) only after explicit user confirmation (or when the user just confirmed the combined workout + nutrition update in Option A, or explicitly requested auto mode).
 
 ---
 
@@ -75,4 +74,4 @@ Reconcile completed load, adjust **dinner** rice, evaluate the 28-day smoothed w
 5. **Preview & Send Evening SMS**:
    - Call `list_recipients()` if not yet checked in this turn.
    - Preview localized SMS via `send_sms(message=..., recipient="<lang or name>", dry_run=True)` (one call per language/recipient, e.g., `"fr"` and `"th"`).
-   - Apply with `dry_run=False` only after explicit confirmation (or explicit auto mode request).
+   - In **Scheduled / Option A** mode, push nothing to TP and send **one** short ping SMS (`dry_run=False`) strictly to the athlete's own recipient if confirmation is needed; otherwise apply `dry_run=False` only after explicit confirmation (or explicit auto mode request).
