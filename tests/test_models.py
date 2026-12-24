@@ -33,17 +33,18 @@ def test_type_inference_ride():
 
 
 def test_type_inference_strength():
-    workout = Workout(
-        name="[Coach] W10 : Musculation Haut du corps [45min]",
-        description="Upper body",
-        blocks=[
-            {
-                "name": "General",
-                "exercises": [{"name": "Push-ups", "sets": 3, "reps": "12"}],
-            }
-        ],
-        estimated_duration=2700,
-    )
+    with pytest.warns(DeprecationWarning, match="StrengthWorkout.*deprecated"):
+        workout = Workout(
+            name="[Coach] W10 : Musculation Haut du corps [45min]",
+            description="Upper body",
+            blocks=[
+                {
+                    "name": "General",
+                    "exercises": [{"name": "Push-ups", "sets": 3, "reps": "12"}],
+                }
+            ],
+            estimated_duration=2700,
+        )
     assert isinstance(workout, StrengthWorkout)
     assert workout.type == "WeightTraining"
     assert "━━━ GENERAL ━━━" in workout.to_intervals_description()

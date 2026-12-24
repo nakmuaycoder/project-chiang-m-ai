@@ -28,6 +28,8 @@ from coach_platform.providers.trainingpeaks import TrainingPeaksClient
 from coach_platform.providers.trainingpeaks_strength import (
     TrainingPeaksStrengthClient,
     build_strength_blocks,
+    validate_future_or_today_date,
+    validate_workout_id,
 )
 from coach_platform.providers.trainingpeaks_strength import (
     search_exercises as _search_exercises,
@@ -561,6 +563,8 @@ def get_strength_workouts(start_date: str, end_date: str) -> list[dict[str, Any]
         return _get_strength_provider().get_strength_workouts(start_date, end_date)
     except PlatformAuthError as exc:
         return [_auth_error_payload(exc)]
+    except Exception as exc:
+        return [{"success": False, "error": str(exc)}]
 
 
 @mcp.tool()
@@ -570,6 +574,8 @@ def get_strength_workout(workout_id: str | int) -> dict[str, Any]:
         return _get_strength_provider().get_strength_workout(workout_id)
     except PlatformAuthError as exc:
         return _auth_error_payload(exc)
+    except Exception as exc:
+        return {"success": False, "workout_id": workout_id, "error": str(exc)}
 
 
 @mcp.tool()
@@ -581,14 +587,15 @@ def upsert_strength_workout(
     if not isinstance(workout, dict):
         return {"success": False, "error": "workout must be a dict."}
     try:
-        day_str = str(workout.get("date") or workout.get("prescribedDate") or "")[:10]
-        if not day_str:
-            raise ValueError("Missing required 'date' (YYYY-MM-DD).")
+        day_str = validate_future_or_today_date(
+            workout.get("date") or workout.get("prescribedDate"), field_name="date"
+        )
+        raw_id = workout.get("id") or workout.get("workout_id")
+        workout_id = validate_workout_id(raw_id) if raw_id is not None else None
         blocks_wire = build_strength_blocks(workout.get("blocks") or [])
     except ValueError as exc:
         return {"success": False, "dry_run": dry_run, "error": str(exc)}
 
-    workout_id = workout.get("id") or workout.get("workout_id")
     if dry_run:
         return {
             "dry_run": True,
