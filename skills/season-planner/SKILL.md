@@ -49,7 +49,7 @@ Act as an elite Olympic Performance Director and Head Coach guiding the athlete 
 
 ## Phase 3: Handover (`data/season_plan.json`)
 
-Once the athlete validates the plan, write `data/season_plan.json` matching the exact schema from `docs/seasonal_planning_prompt.md`:
+Once the athlete validates the plan, write `data/season_plan.json` matching this schema:
 
 ```json
 {
