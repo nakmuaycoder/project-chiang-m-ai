@@ -1,365 +1,192 @@
-# ⛰️ Project Chiang M-AI
+# ⛰️ Gemini Coach (Project Chiang M-AI v2)
 
 ![Python](https://img.shields.io/badge/python-3.12+-blue.svg)
 ![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)
 ![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![CI](https://github.com/nakmuaycoder/where-to-run-today/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/nakmuaycoder/project-chiang-m-ai/actions/workflows/ci.yml/badge.svg)
 
+**Gemini Coach v2** refactors the legacy CLI (preserved on git tag `v1-legacy-cli`) into an **MCP server** (`coach-platform`) backed by TrainingPeaks, local SQLite caching, deterministic coaching analytics, a Hom Mali rice nutrition engine, and strength-workout management — paired with optional Free Mobile SMS notifications (`freeMobileSMS[mcp]`).
 
 > [!TIP]
-> **Technical Deep Dives:**
-> - **Episode 4**: [The "Zero-UI" Warehouse: Shipping AI Plans to Production](https://nakmuaycoder.github.io/nakmuaycoder-r-d-lab/posts/project-chiang-m-ai/04-the-automation-warehouse/)
-> - **Episode 5**: [Full Auto Mode (Wellness-Based Adaptation)](https://nakmuaycoder.github.io/nakmuaycoder-r-d-lab/posts/project-chiang-m-ai/05-wellness-based-adaptation/)
-> - **Episode 10**: [Taming the Weight Anomaly: Automated Nutrition Engine & Hom Mali Rice Math](https://nakmuaycoder.github.io/nakmuaycoder-r-d-lab/posts/project-chiang-m-ai/10-nutrition-weight-management-and-rice-plan/)
->
-> 🔖 **Version Control**: Use Git tags (e.g., `git checkout episode-5-v1.1.0`) to access the specific code state discussed in each post.
+> **Technical Series**: [Project Chiang M-AI](https://nakmuaycoder.github.io/nakmuaycoder-r-d-lab/posts/project-chiang-m-ai/)
+> - Use git tag `v1-legacy-cli` (or episode tags such as `episode-10-v1.2.0`, `episode-5-v1.1.0`, `episode-4-v1.0.0`) to browse the earlier CLI implementation.
 
-**Project Chiang M-AI** syncs AI-generated training plans (from Gemini/ChatGPT) to your training devices (Garmin, Wahoo, smart trainers) via **Intervals.icu** or **TrainingPeaks**.
+---
 
-## ⛰️ Project Chiang M-AI
+## 🏗️ Architecture
 
-This project is the technical implementation of **Project Chiang M-AI**, a personal R&D initiative documenting the use of LLMs, Python automation, and system engineering to prepare for the **Hoka Chiang Mai 160km** (100 miles) ultra-trail.
-
-Full story, technical deep dives, and ongoing architectural logs are available at:
-👉 **[Project Chiang M-AI: Fine-Tuning the Fighter](https://nakmuaycoder.github.io/nakmuaycoder-r-d-lab/posts/project-chiang-m-ai/)**
-
-### 📚 Series Overview & Releases
-
-| Episode | Blog Post | Git Tag | Focus |
-| :--- | :--- | :--- | :--- |
-| **Ep. 10** | [Taming the Weight Anomaly (Automated Nutrition Engine)](https://nakmuaycoder.github.io/nakmuaycoder-r-d-lab/posts/project-chiang-m-ai/10-nutrition-weight-management-and-rice-plan/) | - | Rice Math, TrainingPeaks Day Notes, SMS Notifier |
-| **Ep. 5** | [Full Auto Mode (Wellness-Based Adaptation)](https://nakmuaycoder.github.io/nakmuaycoder-r-d-lab/posts/project-chiang-m-ai/05-wellness-based-adaptation/) | `episode-5-v1.1.0` | Modular Brains, LLM Adaptation, Testing |
-| **Ep. 4** | [The Zero-UI Warehouse](https://nakmuaycoder.github.io/nakmuaycoder-r-d-lab/posts/project-chiang-m-ai/04-the-automation-warehouse/) | `episode-4 v1.0.0` | Google Calendar API + Intervals.icu Sync |
-
-## 🏗️ Architecture & Workflow
-
-<img src="assets/workflow.png" alt="Gemini Coach Workflow" width="800">
-
-### Wellness-Based Adaptive Workflow (Full Auto)
-
-<img src="assets/full_auto_workflow.png" alt="Full Auto Workflow" width="800">
-
-### Modular Design: Brain vs. Platform
-
-As of Episode 5, the project has been refactored for maximum modularity using a **Brain vs. Sport Platform** architecture.
-
-- **The Brain (`IBrain`)**: The "Decision Maker". It decides what the final workout should be.
-    - `GoogleCalendarBrain`: Blindly trusts the manual plans in your calendar.
-    - `AutoAdaptiveBrain`: Uses an LLM to adapt plans based on your wellness data.
-    - `MockFileBrain`: Reads from a local JSON for testing.
-- **The Sport Platform (`ISportPlatform`)**: The "Executioner". It handles data I/O and display.
-    - `IntervalicuClient`: Pushes workouts to the real Intervals.icu platform.
-    - `TrainingPeaksClient`: Syncs structured workouts directly to TrainingPeaks.
-    - `LocalArchivePlatform`: Saves workouts as local JSON files (perfect for comparing AI outputs safely).
-
-### The Workflow
-
-```
-Google Calendar (Manual Plan)
-    ↓
-Brain (Decides: Keep, Adapt, or Mock)
-    ↓
-Sport Platform (Sync to Intervals.icu or TrainingPeaks)
-    ↓
-Devices (Garmin, Wahoo, etc.)
+```text
+Antigravity / MCP Client
+├── coach-platform (FastMCP, stdio)
+│   ├── TrainingPeaks provider (ISportPlatform ABC — ready for Intervals.icu)
+│   ├── TrainingPeaks Strength provider + exercise catalog (exercises.json)
+│   ├── SQLite local cache (data/coach_cache.sqlite) + historical CSV reader
+│   ├── Deterministic analytics (CTL/ATL/TSB/ACWR, HRV z-score, smoothed weight trend)
+│   └── Nutrition engine (morning_plan / evening_actual, Hom Mali rice math)
+└── free-mobile-sms (external MCP via freeMobileSMS[mcp])
+    ├── list_recipients()
+    └── send_sms(message, recipient=None, dry_run=False)
 ```
 
-**Intervals.icu** or **TrainingPeaks** act as the primary middleware for wellness data and syncing workouts to all major platforms.
+> **Note:** The companion Antigravity plugin manifest (`plugin.json`), coaching rules (`rules/AGENTS.md`), and skills (`season-planner`, `daily-adaptation`, `nutrition-coach`) live in the companion PR `#10` (`feat/coach-skills` → `feat/plugin-v2`).
 
-## 🚀 Quick Start
+---
 
-### Installation
+## 🚀 Installation
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/nakmuaycoder/project-chiang-m-ai.git
-   cd project-chiang-m-ai
-   ```
+### Prerequisites
 
-2. **Install uv (if needed):**
-   - Windows: `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"`
-   - Mac/Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- **Python 3.12+**
+- **[uv](https://github.com/astral-sh/uv)**
 
-3. **Run installation:**
-   ```bash
-   make install
-   ```
-
-### Configuration
-
-1. **Environment Variables**: Create a `.env` file for credentials:
-```bash
-INTERVALS_ATHLETE_ID=i12345
-INTERVALS_API_KEY=your_intervals_key_here
-TP_AUTH_COOKIE=your_tp_cookie_here  # TrainingPeaks auth cookie
-GOOGLE_CALENDAR_CREDENTIALS_FILE=path/to/credentials.json
-GEMINI_API_KEY=your_gemini_api_key_here
-```
-
-2. **App Configuration**: Customize the modular behavior in `coach_config.yaml`:
-```yaml
-coach:
-  brain:
-    type: "auto"      # "manual", "auto", or "mock"
-    sync_mode: "today" # "today" or "all"
-  destination:
-    type: "training_peaks" # "intervals_icu", "training_peaks" or "local_storage"
-```
-
-**Get your credentials:**
-- **Intervals.icu**: Settings → Developer Settings
-- **Google Calendar**: [Google Cloud Console](https://console.cloud.google.com)
-
-**Quick setup with script:**
-```bash
-uv run setup_keys.py --intervals_id="i12345" \
-                      --intervals_key="YOUR_KEY" \
-                      --calendar_creds="path/to/credentials.json" \
-                      --periodization="3:1"
-```
-
-**Or copy `.env.example` to `.env` and fill in your values.**
-
-### Google Calendar Setup
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create a new project (or use existing)
-3. Enable **Google Calendar API**
-4. Create OAuth 2.0 credentials (Desktop app)
-5. Download `credentials.json`
-6. Set path in `.env`: `GOOGLE_CALENDAR_CREDENTIALS_FILE=path/to/credentials.json`
-7. First run will open browser for authorization
-
-## 📖 Usage
-
-### Sync Workouts to Devices
-
-**Sync current training block:**
-```bash
-python -m project_chiang_m_ai sync --block
-```
-Syncs 28 days (3:1 periodization) or 21 days (2:1 periodization) based on your `.env` config.
-
-**Other sync options:**
-```bash
-# This week (7 days)
-python -m project_chiang_m_ai sync --week
-
-# Today only
-python -m project_chiang_m_ai sync --today
-
-# Custom number of days
-python -m project_chiang_m_ai sync --days 14
-
-# Dry run (parse but don't upload)
-python -m project_chiang_m_ai sync --block --dry-run
-```
-
-### Wellness Adaptation
-
-**Let the LLM dynamically adjust your daily training based on Heart Rate Variability (HRV) and Resting Heart Rate (RHR) tracked in Intervals.icu or TrainingPeaks.**
+### Setup
 
 ```bash
-# Adapt today's planned workouts based on fatigue trends
-python -m project_chiang_m_ai adapt
-```
-If your readiness is low, the LLM will automatically replace intense VO2 max intervals with easy Z1/Z2 recovery or a rest day within your Google Calendar before syncing!
-
-### Check Status
-
-```bash
-# Show sync statistics
-python -m project_chiang_m_ai status
-
-# List all synced workouts
-python -m project_chiang_m_ai status --list
+git clone https://github.com/nakmuaycoder/project-chiang-m-ai.git
+cd project-chiang-m-ai
+uv sync --dev
 ```
 
-### Clean Up
+This installs the `coach_platform` package and registers the `coach-platform-mcp` console script.
 
-```bash
-# Delete all synced workouts from the Sport Platform
-python -m project_chiang_m_ai clean
+---
 
-# Skip confirmation prompt
-python -m project_chiang_m_ai clean -y
+## ⚙️ Configuration
 
-# Also clear sync database
-python -m project_chiang_m_ai clean --clear-db
-```
+Create a `.env` file (never commit it) with the environment variables read by `coach_platform.config.Settings`:
 
-### Fetch & Export TrainingPeaks Data
-
-**Fetch and export TrainingPeaks workouts and daily health metrics to CSV files:**
-```bash
-uv run python -m project_chiang_m_ai tp-fetch --start 2026-01-01 --end 2026-07-25
-```
-
-**Options:**
-- `--start`: Start date in `YYYY-MM-DD` format (required, inclusive).
-- `--end`: End date in `YYYY-MM-DD` format (required, inclusive).
-- `--out-workouts`: Destination file path for the workouts CSV (default: `workouts.csv`).
-- `--out-metrics`: Destination file path for the wellness metrics CSV (default: `metrics.csv`).
-
-**Example:**
-```bash
-uv run python -m project_chiang_m_ai tp-fetch --start 2026-01-01 --end 2026-02-31 --out-workouts test-workouts.csv --out-metrics test-metrics.csv
-```
-
-### Help
-
-```bash
-# Show all commands
-python -m project_chiang_m_ai --help
-
-# Command-specific help
-python -m project_chiang_m_ai sync --help
-```
-
-## 🍚 Daily Nutrition Plan & Free Mobile SMS Notifier
-
-> 📖 **Deep Dive Article:** Read [Episode 10: Taming the Weight Anomaly: Automated Nutrition Engine, Hom Mali Rice Math, and Dual-Language SMS Alerts](https://nakmuaycoder.github.io/nakmuaycoder-r-d-lab/posts/project-chiang-m-ai/10-nutrition-weight-management-and-rice-plan/) for full details on the architecture and biomechanical rationale.
-
-Automated daily nutrition calculation (Cooked Hom Mali Jasmine Rice, 16h Banana snack, Oats, and intra-workout carbs) with Free Mobile SMS delivery and TrainingPeaks Day Notes sync.
-
-### 1. Setup & Credentials
-
-You can set credentials in `.env` or pass them directly via command-line arguments:
-
-#### Option A: Local `.env` file (Multi-Recipient or Single User)
 ```env
-# Multi-recipient mode (Free Mobile credentials and language per user):
-FREE_MOBILE_RECIPIENTS="USER1_ID:PASS1:fr,USER2_ID:PASS2:th"
+# TrainingPeaks session cookie (TP_AUTH_COOKIE, TRAININGPEAKS_COOKIE, or TP_COOKIE)
+TP_AUTH_COOKIE=your_production_tp_auth_cookie
 
-# Or single user mode:
-FREE_MOBILE_USER="YOUR_FREE_MOBILE_USER"
-FREE_MOBILE_PASS="your_free_mobile_pass_key"
-SMS_LANG="fr"  # fr (French), en (English), th (Thai)
+# Optional settings (defaults shown)
+API_TIMEOUT=15
+COACH_PLATFORM=trainingpeaks
+CACHE_DB_PATH=data/coach_cache.sqlite
+HISTORICAL_DATA_DIR=.
+WELLNESS_HISTORY_DAYS=30
 
-TRAININGPEAKS_COOKIE="your_tp_auth_cookie"
-TRAININGPEAKS_ATHLETE_ID="your_tp_athlete_id"
+# Nutrition baselines (grams)
+BASE_RICE_MEAL=120
+BASE_OATS=60
+
+# Free Mobile SMS (used by the external free-mobile-sms MCP server)
+FREE_MOBILE_USER=your_free_mobile_user_id
+FREE_MOBILE_PASS=your_free_mobile_api_key
+# Or multi-recipient:
+# FREE_MOBILE_RECIPIENTS='[{"user":"...","pass":"...","lang":"fr","name":"perso"}]'
 ```
 
-#### Option B: Pass Multi-Recipient Secrets directly via CLI
-Pass multiple recipients directly as CLI arguments (pings TrainingPeaks only once):
-```bash
-uv run python scripts/notify_daily_rice.py -r "USER1_ID:PASS1:fr" -r "USER2_ID:PASS2:th" --date 2026-10-06
+### MCP Configuration (`mcp_config.json`)
+
+The repo ships with [mcp_config.json](mcp_config.json):
+
+```json
+{
+  "mcpServers": {
+    "coach-platform": {
+      "command": "uv",
+      "args": ["run", "coach-platform-mcp"]
+    },
+    "free-mobile-sms": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "freeMobileSMS[mcp] @ git+https://github.com/nakmuaycoder/freeMobileSMS.git",
+        "free-mobile-sms-mcp"
+      ]
+    }
+  }
+}
 ```
 
-#### Option C: Set Secrets on GitHub via `gh` CLI
-Set GitHub Repository Secrets directly from your terminal using the GitHub CLI (`gh`):
-```bash
-# Multi-recipient secret:
-gh secret set FREE_MOBILE_RECIPIENTS --body "USER1_ID:PASS1:fr,USER2_ID:PASS2:th"
+Run the server directly over stdio if needed:
 
-# TrainingPeaks credentials:
-gh secret set TRAININGPEAKS_COOKIE --body "your_tp_auth_cookie"
-gh secret set TRAININGPEAKS_ATHLETE_ID --body "your_tp_athlete_id"
+```bash
+uv run coach-platform-mcp
 ```
 
 ---
 
-### 2. Activating & Disabling SMS Notifications
+## 🧰 MCP Tools (`coach-platform`)
 
-#### A. Command Line (CLI)
-- **Dry-run mode (print without sending SMS):**
-  ```bash
-  uv run python scripts/notify_daily_rice.py --dry-run
-  ```
-- **Disable SMS via Environment Variable:**
-  ```bash
-  SMS_DISABLED=true uv run python scripts/notify_daily_rice.py
-  ```
-- **Enable & Send SMS:**
-  ```bash
-  uv run python scripts/notify_daily_rice.py --date 2026-10-06 --lang fr
-  ```
+All write tools default to **`dry_run=True`**, validate workouts with Pydantic before calling TrainingPeaks, and refuse to modify or delete past or already-completed workouts (`totalTime > 0`). On HTTP `401`/`403` (or missing cookie), tools return a structured `{"error": "auth_expired", ...}` payload.
 
-#### B. GitHub Actions
-- **Enable / Disable Automated Daily Cron (20:00 CEST / 18:00 UTC):**
-  - To **Disable**: Go to **GitHub Repository** -> **Actions** -> **Daily Rice Nutrition SMS Notifier** -> Click `...` -> **Disable workflow**.
-  - To **Enable**: Click **Enable workflow**.
-  - To **Trigger Manually**: Click **Run workflow** (`workflow_dispatch`).
+### Sync & Read
+
+| Tool | Purpose |
+| :--- | :--- |
+| `sync_data(start_date, end_date)` | Bulk-syncs workouts, metrics, and day notes into SQLite cache; returns compact counts only. |
+| `get_workouts(start_date, end_date, detail="compact"\|"full", source="live"\|"cache")` | Lists workouts (`compact` strips empty fields to save tokens). |
+| `get_metrics(start_date, end_date, metric_types=None, source="live"\|"cache")` | Fetches wellness metrics (HRV, RHR, sleep, weight, % fat, etc.). |
+| `get_day_notes(start_date, end_date=None)` | Fetches TrainingPeaks Day Notes. |
+
+### Deterministic Analytics & Nutrition
+
+| Tool | Purpose |
+| :--- | :--- |
+| `get_readiness_report(days=30)` | Computes HRV 7d vs baseline z-score, RHR delta, sleep avg, CTL/ATL/TSB/ACWR, health flags, and `green`/`amber`/`red` status. |
+| `get_weight_trend(days=28)` | Computes smoothed 7d vs prior-7d rolling averages and slope for weight & % fat (ignores single-day noise). |
+| `get_season_summary(start_date, end_date, group_by="month"\|"week")` | Aggregates hours, TSS, D+, sport split, long sessions (>3h), and injury/sickness periods (reads SQLite + historical `202*-*.csv` exports). |
+| `calculate_daily_nutrition(date, mode="morning_plan"\|"evening_actual", base_rice_meal=None, base_oats=None)` | Calculates oats, intra-workout carbs, and Hom Mali cooked/dry rice targets; `evening_actual` adjusts dinner based on actual vs planned effort. |
+
+### Bulk Writes & Day Notes
+
+| Tool | Purpose |
+| :--- | :--- |
+| `bulk_upsert_workouts(workouts, dry_run=True)` | Validates and creates/updates multiple workouts in one call. |
+| `bulk_upsert_workouts_from_file(file_path, dry_run=True)` | Loads a training block JSON file and bulk-upserts it. |
+| `delete_workout(workout_id, dry_run=True)` | Deletes a future, uncompleted workout. |
+| `bulk_upsert_day_notes(notes, dry_run=True)` | Creates or updates Day Notes in bulk (e.g., daily nutrition plans). |
+
+### Strength Workouts
+
+| Tool | Purpose |
+| :--- | :--- |
+| `search_exercises(...)` | Searches the bundled TrainingPeaks exercise catalog (`exercises.json`). |
+| `get_strength_workouts(start_date, end_date)` | Lists strength workouts in a date range. |
+| `get_strength_workout(workout_id)` | Retrieves a single strength workout with sets/reps/loads. |
+| `upsert_strength_workout(..., dry_run=True)` | Creates or updates a structured strength workout. |
+| `delete_strength_workout(workout_id, dry_run=True)` | Deletes a future, uncompleted strength workout. |
 
 ---
-
-### 3. Generate Calendar Day Notes on TrainingPeaks
-
-Regenerate all 65 Day Notes on your TrainingPeaks calendar through the Chiang Mai 160k race:
-```bash
-uv run python scripts/generate_all_rice_notes.py
-```
-
----
-
-
-## 🔄 Workflow
-
-1. **Generate your training plan** using Gemini 2.0 or ChatGPT o1
-2. **Copy workout JSON** to Google Calendar event descriptions
-3. **Sync to devices**: `python -m project_chiang_m_ai sync --block`
-4. **Your workouts appear** on Garmin/Wahoo/trainer apps automatically!
-
-## 🛠️ Tech Stack
-
-- **Language:** Python 3.12+
-- **Package Manager:** [uv](https://github.com/astral-sh/uv)
-- **Linters:** Ruff, Pre-commit, Detect-secrets
-- **APIs:** Intervals.icu, Google Calendar
-- **Architecture:** Provider-agnostic interfaces (swap Google Calendar → Outlook, etc.)
 
 ## 📂 Project Structure
 
-```
-project-chiang-m-ai/
-├── src/project_chiang_m_ai/
-│   ├── __main__.py          # Entry point
-│   ├── cli.py               # CLI Commands (sync, adapt, status)
-│   ├── factory.py           # Dependency Injection (injects Brain/Platform)
-│   │
-│   ├── brains/              # Workout Logic
-│   │   ├── base_calendar_brain.py
-│   │   ├── auto_brain.py    # LLM adaptation
-│   │   └── calendar_brain.py # Manual focus
-│   │
-│   ├── clients/             # API & Platform Clients
-│   │   ├── intervalicu.py
-│   │   ├── trainingpeaks.py
-│   │   ├── google_calendar.py
-│   │   └── local_platform.py # For local testing
-│   │
-│   ├── interfaces/          # Abstractions (IBrain, ISportPlatform)
-│   │
-│   ├── services/            # Orchestration
-│   │   ├── coach.py         # The Conductor
-│   │   └── workout_tracker.py
-│   │
-│   └── models/              # Pydantic Models (Workout, Step)
-│
-├── coach_config.yaml        # Main modular config
-├── .env                     # Private secrets
-├── data/                    # Sync history & Local archives
-└── tests/                   # Test suite
+```text
+.
+├── mcp_config.json
+├── pyproject.toml
+├── mcp_servers/coach_platform/
+│   ├── config.py                   # Pydantic Settings + stderr-safe logging
+│   ├── models.py                   # Run / Ride / Strength Pydantic models & zones
+│   ├── cache.py                    # SQLite cache + historical CSV loader
+│   ├── analytics.py                # Readiness, weight trend, season summary
+│   ├── nutrition_engine.py         # Hom Mali rice & FR/EN/TH formatting
+│   ├── server.py                   # FastMCP server (17 tools)
+│   └── providers/
+│       ├── base.py                 # ISportPlatform ABC & PlatformAuthError
+│       ├── trainingpeaks.py        # TrainingPeaks REST client
+│       ├── trainingpeaks_strength.py
+│       └── exercises.json
+└── tests/
 ```
 
-## 🎯 Periodization
+---
 
-The CLI supports training periodization patterns:
+## 🧪 Development
 
--   **3:1** (default): 28-day blocks (3 weeks load + 1 week recovery)
--   **2:1**: 21-day blocks (2 weeks load + 1 week recovery)
-
-Set in `.env`:
-```env
-PERIODIZATION=3:1
-```
-
-Then sync your entire block:
 ```bash
-python -m project_chiang_m_ai sync --block  # Auto-calculates 21 or 28 days
+uv run pytest -v
+uv run ruff check .
+uv run ruff format --check .
 ```
+
+Or via `Makefile` (`make test`, `make lint`, `make format`).
+
+---
 
 ## 📝 License
 
-MIT License - see LICENSE file for details.
+MIT License — see [LICENSE](LICENSE) for details.

@@ -27,8 +27,6 @@ jobs:
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
       - name: Run tests
-        # Set dummy env vars for tests that import config
         env:
-          INTERVALS_ATHLETE_ID: "dummy"
-          INTERVALS_API_KEY: "dummy"  # pragma: allowlist secret
+          TP_AUTH_COOKIE: "dummy"
         run: uv run pytest
