@@ -19,7 +19,7 @@ install:
 
 
 run:
-	uv run python -m project_chiang_m_ai sync --block
+	uv run coach-platform-mcp
 
 
 # Format all code (Ruff) without waiting for commit

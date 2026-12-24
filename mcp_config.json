@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "coach-platform": {
+      "command": "uv",
+      "args": [
+        "run",
+        "coach-platform-mcp"
+      ]
+    },
+    "free-mobile-sms": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/nakmuaycoder/freeMobileSMS.git",
+        "free-mobile-sms-mcp"
+      ]
+    }
+  }
+}
