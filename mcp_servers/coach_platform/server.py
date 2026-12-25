@@ -22,14 +22,6 @@ from coach_platform.config import settings
 from coach_platform.gpx_tools import (
     enrich_gpx_checkpoints as _enrich_gpx_checkpoints,
 )
-from coach_platform.komoot_upload import (
-    KomootAuthError,
-    TourStatus,
-    TourType,
-)
-from coach_platform.komoot_upload import (
-    upload_gpx_to_komoot as _upload_gpx_to_komoot,
-)
 from coach_platform.models import StrengthWorkout, Workout
 from coach_platform.nutrition_engine import (
     calculate_daily_nutrition as _compute_daily_nutrition,
@@ -676,38 +668,6 @@ def enrich_gpx_checkpoints(
         return {"success": False, "error": str(exc)}
     except Exception as exc:
         return {"success": False, "error": str(exc)}
-
-
-@mcp.tool()
-def upload_gpx_to_komoot(
-    gpx_path: str,
-    name: str | None = None,
-    sport: str = "trailrunning",
-    status: TourStatus = "private",
-    tour_type: TourType = "tour_planned",
-    dry_run: bool = True,
-) -> dict[str, Any]:
-    """Upload a local GPX file to Komoot as a planned tour (dry_run=True default)."""
-    try:
-        return _upload_gpx_to_komoot(
-            gpx_path=gpx_path,
-            name=name,
-            sport=sport,
-            status=status,
-            tour_type=tour_type,
-            dry_run=dry_run,
-        )
-    except KomootAuthError as exc:
-        return {
-            "success": False,
-            "error": "komoot_auth_error",
-            "detail": str(exc),
-            "action_required": "check KOMOOT_EMAIL and KOMOOT_PASSWORD in .env",
-        }
-    except (ValueError, FileNotFoundError) as exc:
-        return {"success": False, "dry_run": dry_run, "error": str(exc)}
-    except Exception as exc:
-        return {"success": False, "dry_run": dry_run, "error": type(exc).__name__}
 
 
 def main() -> None:

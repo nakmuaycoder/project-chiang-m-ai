@@ -31,8 +31,6 @@ class Settings(BaseSettings):
 
     TP_AUTH_COOKIE: SecretStr | None = None
     TRAININGPEAKS_COOKIE: SecretStr | None = None
-    KOMOOT_EMAIL: SecretStr | None = None
-    KOMOOT_PASSWORD: SecretStr | None = None
     API_TIMEOUT: int = 15
     COACH_PLATFORM: str = "trainingpeaks"
     CACHE_DB_PATH: str = "data/coach_cache.sqlite"
@@ -59,20 +57,6 @@ class Settings(BaseSettings):
             or os.getenv("TP_COOKIE")
             or None
         )
-
-    def get_komoot_credentials(self) -> tuple[str | None, str | None]:
-        """Resolve optional Komoot email and password credentials."""
-        email = (
-            self.KOMOOT_EMAIL.get_secret_value()
-            if self.KOMOOT_EMAIL and self.KOMOOT_EMAIL.get_secret_value()
-            else os.getenv("KOMOOT_EMAIL")
-        )
-        password = (
-            self.KOMOOT_PASSWORD.get_secret_value()
-            if self.KOMOOT_PASSWORD and self.KOMOOT_PASSWORD.get_secret_value()
-            else os.getenv("KOMOOT_PASSWORD")
-        )
-        return (email or None, password or None)
 
 
 settings = Settings()
