@@ -68,10 +68,11 @@ Once the user validates the pacing and nutrition table:
    - Keep `<sym>` icons (`Flag, Green`, `Drinking Water`, `Food`, `Restaurant`, `First Aid`, `Flag, Checkered`).
    - Put full human-readable details (location name, supplies, Naak, medical, official cut-off, crew/drop-bag notes, next-leg nutrition summary) in `description` for Komoot.
 2. Save the structured race plan to `data/races/<race-slug>.json` and a printable roadbook to `data/races/<race-slug>_roadbook.md` (with pacing table, cut-off margins, nutrition matrix, drop-bag checklist, and crew sheet).
-3. Output the exact paths to the final `.gpx`, `.json`, and `_roadbook.md` files, plus a reminder to import the `.gpx` manually into Komoot or Garmin Connect.
+3. Output the exact paths to the final `.gpx`, `.json`, and `_roadbook.md` files.
+4. Optionally preview uploading the final `.gpx` to Komoot via `upload_gpx_to_komoot(gpx_path=..., dry_run=True)` and only execute with `dry_run=False` after explicit user confirmation.
 
 ## Out of Scope (V1)
 
-- No automatic upload to Komoot or Garmin Connect.
+- No automatic upload to Garmin Connect.
 - No headless browser scraping.
 - No automatic modification of TrainingPeaks workouts or daily `nutrition-coach` plans.

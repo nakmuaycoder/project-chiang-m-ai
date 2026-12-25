@@ -45,10 +45,12 @@ Turn a raw organizer GPX file (no waypoints) and a checkpoint/aid-station table 
      | Start → CP1 | ... | ... | ... |
 
    - Include totals (`total_distance_km`, `total_elevation_gain_m`, `waypoints_added`).
-   - Provide the exact path to the generated `.gpx` file and remind the user it is ready for manual import into Komoot.
+   - Provide the exact path to the generated `.gpx` file.
+5. **Optional Komoot upload (`upload_gpx_to_komoot`)**:
+   - If the user wants the enriched GPX pushed directly to Komoot, always preview first via `upload_gpx_to_komoot(gpx_path=..., name=..., sport="trailrunning", status="private", tour_type="tour_planned", dry_run=True)`.
+   - Only call with `dry_run=False` after explicit user confirmation. On `komoot_auth_error`, ask the user to check `KOMOOT_EMAIL` / `KOMOOT_PASSWORD` (never ask for passwords in chat).
 
 ## Out of Scope (V1)
 
-- No automatic upload to Komoot.
 - No headless browser scraping (Playwright/Selenium).
 - No coupling with `nutrition_engine.py` or TrainingPeaks APIs.
