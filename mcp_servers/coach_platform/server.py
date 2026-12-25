@@ -19,6 +19,9 @@ from coach_platform.cache import (
     load_historical_workouts_csv,
 )
 from coach_platform.config import settings
+from coach_platform.gpx_tools import (
+    enrich_gpx_checkpoints as _enrich_gpx_checkpoints,
+)
 from coach_platform.models import StrengthWorkout, Workout
 from coach_platform.nutrition_engine import (
     calculate_daily_nutrition as _compute_daily_nutrition,
@@ -645,6 +648,26 @@ def delete_strength_workout(
         return _auth_error_payload(exc)
     except Exception as exc:
         return {"success": False, "workout_id": wid, "error": str(exc)}
+
+
+@mcp.tool()
+def enrich_gpx_checkpoints(
+    gpx_source: str,
+    checkpoints: list[dict[str, Any]],
+    output_path: str | None = None,
+) -> dict[str, Any]:
+    """Inject race checkpoints as waypoints into a GPX trace and summarize legs."""
+    try:
+        result = _enrich_gpx_checkpoints(
+            gpx_source=gpx_source,
+            checkpoints=checkpoints,
+            output_path=output_path,
+        )
+        return result.model_dump()
+    except (ValidationError, ValueError, FileNotFoundError) as exc:
+        return {"success": False, "error": str(exc)}
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
 
 
 def main() -> None:
