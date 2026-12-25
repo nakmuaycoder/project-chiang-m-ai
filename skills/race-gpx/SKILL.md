@@ -15,7 +15,9 @@ Turn a raw organizer GPX file (no waypoints) and a checkpoint/aid-station table 
      - The GPX download URL (if linked).
      - Each checkpoint's `name`, cumulative `distance_km`, useful `description` notes (crew/assistance access, cut-off time, life base, water/food), and optional GPX `<sym>` icon.
      - **UTMB World Series tip**: Next.js pages embed the full official checkpoint table in `<script id="__NEXT_DATA__" type="application/json">` under `props.pageProps.track.points` (fields: `name`, `distance` in meters, `cutoff`, `isAssistance`, `hasBag`, `supplies`, `hasMedical`, `hasNaak`, `hasRest`) and the official GPX link at `props.pageProps.gpxUrl`.
-   - **Garmin-friendly waypoint `<name>` convention**: Garmin watches display `<sym>` icons and `<name>` on navigation / *Up Ahead* screens, and ignore `<desc>`. Since `<sym>` already covers drink/food/restaurant/medical icons, do **not** repeat `D`/`F`/`HF` in `<name>`. Keep `<name>` compact (~15–20 chars max):
+     - **Official GPX / D+ sanity check**: Re-exported GPX files (e.g. from Komoot) often smooth elevation heavily. If the race page reports a significantly higher official `D+` than the provided GPX, flag the gap and prefer the official `gpxUrl` when available.
+     - **Intermediate recce points**: By default include only official checkpoints/aid stations (those with a `uid` or timing/cutoff flag). Include unassisted pass-through/spectator points only if the user asks for a recce trace.
+   - **Garmin-friendly waypoint `<name>` convention**: Garmin watches display `<sym>` icons and `<name>` on navigation / *Up Ahead* screens, and ignore `<desc>`. Since `<sym>` already covers drink/food/restaurant/medical icons, do **not** repeat `D`/`F`/`HF` in `<name>`. Confirmed readable length on Garmin: **up to ~20 characters**:
      - `START` / `FINISH HH:MM`
      - `CP<n> [A][B] [xI+yW+zG] HH:MM`
        - `A` = assistance OK, `B` = drop bag
