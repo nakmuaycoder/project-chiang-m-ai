@@ -43,6 +43,7 @@ def test_enrich_gpx_injects_waypoints_and_preserves_track(tmp_path):
                 "name": "CP1 Refuge",
                 "distance_km": 3.3,
                 "description": "Water & snacks",
+                "symbol": "Drinking Water",
             },
             CheckpointInput(
                 name="CP2 Col",
@@ -64,6 +65,7 @@ def test_enrich_gpx_injects_waypoints_and_preserves_track(tmp_path):
     assert len(enriched.waypoints) == 2
     assert enriched.waypoints[0].name == "CP1 Refuge"
     assert enriched.waypoints[0].description == "Water & snacks"
+    assert enriched.waypoints[0].symbol == "Drinking Water"
     assert enriched.waypoints[0].latitude == pytest.approx(45.03, abs=1e-6)
     assert enriched.waypoints[0].elevation == pytest.approx(300.0, abs=1e-6)
 

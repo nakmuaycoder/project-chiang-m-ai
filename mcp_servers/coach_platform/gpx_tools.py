@@ -26,6 +26,10 @@ class CheckpointInput(BaseModel):
         default=None,
         description="Optional details (crew access, cut-off time, life base, etc.)",
     )
+    symbol: str | None = Field(
+        default=None,
+        description="Optional GPX <sym> icon name (e.g. 'Food', 'Water', 'First Aid')",
+    )
 
 
 class SegmentSummary(BaseModel):
@@ -239,6 +243,7 @@ def enrich_gpx_checkpoints(
             elevation=pt.elevation,
             name=cp.name,
             description=cp.description,
+            symbol=cp.symbol,
         )
         gpx.waypoints.append(wpt)
         matched.append((idx, cp))

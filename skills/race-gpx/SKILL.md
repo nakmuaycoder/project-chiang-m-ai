@@ -13,7 +13,14 @@ Turn a raw organizer GPX file (no waypoints) and a checkpoint/aid-station table 
    - Accept a race webpage URL (e.g., UTMB World Series) and/or a local GPX file path plus a checkpoint list/table.
    - When given a URL, fetch the static page content (if accessible) to extract:
      - The GPX download URL (if linked).
-     - Each checkpoint's `name`, cumulative `distance_km`, and useful `description` notes (crew/assistance access, cut-off time, life base, water/food).
+     - Each checkpoint's `name`, cumulative `distance_km`, useful `description` notes (crew/assistance access, cut-off time, life base, water/food), and optional GPX `<sym>` icon.
+     - **UTMB World Series tip**: Next.js pages embed the full official checkpoint table in `<script id="__NEXT_DATA__" type="application/json">` under `props.pageProps.track.points` (fields: `name`, `distance` in meters, `cutoff`, `isAssistance`, `hasBag`, `supplies`, `hasMedical`, `hasNaak`, `hasRest`) and the official GPX link at `props.pageProps.gpxUrl`.
+   - **Garmin-friendly waypoint `<name>` convention**: Garmin watches only display `<name>` (and `<sym>`) on navigation / *Up Ahead* screens and ignore `<desc>`. Format `<name>` compactly (~15–20 chars max) so key logistics stay visible on the wrist, e.g.:
+     - `START` / `FINISH`
+     - `CP1 D 16:30` (`D` = drink)
+     - `CP2 HF+A 20:30` (`HF` = hot food, `F` = food, `A` = assistance OK, `B` = drop bag, `M` = medical)
+     - Put the full human-readable name and details in `description` (still displayed in Komoot).
+   - **Suggested `<sym>` values** (for Garmin/Komoot icons): `Flag, Green` (start), `Flag, Checkered` (finish), `Restaurant` or `Food` (hot food / food), `Drinking Water` (drink only), `First Aid` (medical).
 2. **Clear fallback (no headless scraping)**:
    - If the page is JS-rendered, blocked, or missing either the GPX file or checkpoint table, **stop and ask the user** for:
      - A local `.gpx` file path (or direct `.gpx` URL), and/or
