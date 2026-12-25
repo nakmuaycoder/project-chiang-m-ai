@@ -15,11 +15,13 @@ Turn a raw organizer GPX file (no waypoints) and a checkpoint/aid-station table 
      - The GPX download URL (if linked).
      - Each checkpoint's `name`, cumulative `distance_km`, useful `description` notes (crew/assistance access, cut-off time, life base, water/food), and optional GPX `<sym>` icon.
      - **UTMB World Series tip**: Next.js pages embed the full official checkpoint table in `<script id="__NEXT_DATA__" type="application/json">` under `props.pageProps.track.points` (fields: `name`, `distance` in meters, `cutoff`, `isAssistance`, `hasBag`, `supplies`, `hasMedical`, `hasNaak`, `hasRest`) and the official GPX link at `props.pageProps.gpxUrl`.
-   - **Garmin-friendly waypoint `<name>` convention**: Garmin watches only display `<name>` (and `<sym>`) on navigation / *Up Ahead* screens and ignore `<desc>`. Format `<name>` compactly (~15–20 chars max) so key logistics stay visible on the wrist, e.g.:
-     - `START` / `FINISH`
-     - `CP1 D 16:30` (`D` = drink)
-     - `CP2 HF+A 20:30` (`HF` = hot food, `F` = food, `A` = assistance OK, `B` = drop bag, `M` = medical)
-     - Put the full human-readable name and details in `description` (still displayed in Komoot).
+   - **Garmin-friendly waypoint `<name>` convention**: Garmin watches display `<sym>` icons and `<name>` on navigation / *Up Ahead* screens, and ignore `<desc>`. Since `<sym>` already covers drink/food/restaurant/medical icons, do **not** repeat `D`/`F`/`HF` in `<name>`. Keep `<name>` compact (~15–20 chars max):
+     - `START` / `FINISH HH:MM`
+     - `CP<n> [A][B] [xI+yW+zG] HH:MM`
+       - `A` = assistance OK, `B` = drop bag
+       - Optional user-provided carry targets for the **next leg** (never computed/decided inside this skill): `I` = iso flask, `W` = water flask, `G` = gel (e.g. `CP2 A 1I+1W+4G 20:30`, `CP5 AB 2I+3G 07:00`). Omit if not provided (e.g. `CP1 16:30`, `CP2 A 20:30`).
+       - `HH:MM` = cut-off time (24h format) if available.
+     - Put the full human-readable name and details (supplies, Naak, medical, crew, cut-off) in `description` (still displayed in Komoot).
    - **Suggested `<sym>` values** (for Garmin/Komoot icons): `Flag, Green` (start), `Flag, Checkered` (finish), `Restaurant` or `Food` (hot food / food), `Drinking Water` (drink only), `First Aid` (medical).
 2. **Clear fallback (no headless scraping)**:
    - If the page is JS-rendered, blocked, or missing either the GPX file or checkpoint table, **stop and ask the user** for:
