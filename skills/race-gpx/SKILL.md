@@ -1,0 +1,43 @@
+---
+name: race-gpx
+description: Enriches a raw race GPX trace with aid-station and checkpoint waypoints extracted from a race webpage or user-provided table, writes a Komoot-ready local GPX file, and summarizes distance, elevation gain, and elevation loss for each segment.
+---
+
+# Race GPX Checkpoint Enrichment
+
+Turn a raw organizer GPX file (no waypoints) and a checkpoint/aid-station table into a local GPX enriched with `<wpt>` waypoints (ready for manual import into Komoot) plus a clear leg-by-leg breakdown.
+
+## Workflow
+
+1. **Gather inputs**:
+   - Accept a race webpage URL (e.g., UTMB World Series) and/or a local GPX file path plus a checkpoint list/table.
+   - When given a URL, fetch the static page content (if accessible) to extract:
+     - The GPX download URL (if linked).
+     - Each checkpoint's `name`, cumulative `distance_km`, and useful `description` notes (crew/assistance access, cut-off time, life base, water/food).
+2. **Clear fallback (no headless scraping)**:
+   - If the page is JS-rendered, blocked, or missing either the GPX file or checkpoint table, **stop and ask the user** for:
+     - A local `.gpx` file path (or direct `.gpx` URL), and/or
+     - A copy-pasted checkpoint table (name, cumulative km, optional details).
+   - Confirm any ambiguous units (miles vs km) or missing names before enriching.
+3. **Call `enrich_gpx_checkpoints`**:
+   - Pass:
+     - `gpx_source`: local path or direct HTTP(S) `.gpx` URL.
+     - `checkpoints`: list of objects `{"name": str, "distance_km": float, "description": str | None}`.
+     - `output_path`: optional explicit destination path (defaults to `<stem>_checkpoints.gpx` beside the local source file, or `data/gpx/<stem>_checkpoints.gpx` for URLs).
+   - If `warnings` are returned (e.g., checkpoint distance `< 0` or `> total_distance_km`), report them explicitly so the user can double-check the organizer's official mileage.
+   - If an error payload (`{"success": false, "error": ...}`) is returned, surface the exact reason and ask for corrected input.
+4. **Present the summary**:
+   - Display a clean Markdown table of segments:
+
+     | Tronçon | Distance (km) | D+ (m) | D- (m) |
+     | :--- | ---: | ---: | ---: |
+     | Start → CP1 | ... | ... | ... |
+
+   - Include totals (`total_distance_km`, `total_elevation_gain_m`, `waypoints_added`).
+   - Provide the exact path to the generated `.gpx` file and remind the user it is ready for manual import into Komoot.
+
+## Out of Scope (V1)
+
+- No automatic upload to Komoot.
+- No headless browser scraping (Playwright/Selenium).
+- No coupling with `nutrition_engine.py` or TrainingPeaks APIs.
