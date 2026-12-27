@@ -26,6 +26,9 @@ from coach_platform.models import StrengthWorkout, Workout
 from coach_platform.nutrition_engine import (
     calculate_daily_nutrition as _compute_daily_nutrition,
 )
+from coach_platform.pacing import (
+    estimate_race_pacing as _estimate_race_pacing,
+)
 from coach_platform.providers.base import ISportPlatform, PlatformAuthError
 from coach_platform.providers.trainingpeaks import TrainingPeaksClient
 from coach_platform.providers.trainingpeaks_strength import (
@@ -667,6 +670,32 @@ def enrich_gpx_checkpoints(
     except (ValidationError, ValueError, FileNotFoundError) as exc:
         return {"success": False, "error": str(exc)}
     except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+@mcp.tool()
+def estimate_race_pacing(
+    legs: list[dict[str, Any]],
+    peak_km_90d: float | None = None,
+    start_time_iso: str | None = None,
+    safety_margin_pct: float = 15.0,
+    cutoff_warning_min: float = 60.0,
+) -> dict[str, Any]:
+    """Estimate leg-by-leg moving times, bounds, ETAs, and cutoff margins.
+
+    Uses the multiplicative effort-km pacing model calibrated on official UTMB
+    moving splits (exit[n] -> entry[n+1]).
+    """
+    try:
+        result = _estimate_race_pacing(
+            legs=legs,
+            peak_km_90d=peak_km_90d,
+            start_time_iso=start_time_iso,
+            safety_margin_pct=safety_margin_pct,
+            cutoff_warning_min=cutoff_warning_min,
+        )
+        return result.model_dump()
+    except (ValidationError, ValueError) as exc:
         return {"success": False, "error": str(exc)}
 
 

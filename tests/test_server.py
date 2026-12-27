@@ -268,3 +268,26 @@ def test_enrich_gpx_checkpoints_tool(tmp_path):
     )
     assert err["success"] is False
     assert "not found" in err["error"].lower()
+
+
+def test_estimate_race_pacing_tool():
+    res = server.estimate_race_pacing(
+        legs=[
+            {
+                "from_cp": "START",
+                "to_cp": "CP1",
+                "distance_km": 12.0,
+                "elevation_gain_m": 600.0,
+            }
+        ],
+        peak_km_90d=85.0,
+        start_time_iso="2026-12-04T03:00:00+00:00",
+    )
+    assert res["model_used"] == "multiplicative_ridge_peak_km_90d"
+    assert res["total_effort_km"] == 18.0
+    assert res["finish_eta_iso"] is not None
+    assert len(res["legs"]) == 1
+
+    err = server.estimate_race_pacing(legs=[])
+    assert err["success"] is False
+    assert "at least one race leg" in err["error"].lower()

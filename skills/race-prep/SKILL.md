@@ -35,8 +35,9 @@ Ask the user for (or confirm from context) any missing inputs before locking tar
 - Crew / assistance availability (which `A` checkpoints will actually have crew) and drop-bag stations (`B`).
 
 Build a leg-by-leg pacing table:
-- Estimated duration per leg (factoring distance, official `D+`/`D-`, terrain technicality, night slowdown, and late-race fatigue).
-- Cumulative ETA vs official cut-off time (**margin in minutes/hours** — flag any leg with `< 60 min` buffer).
+- Call `estimate_race_pacing` with the official legs (`from_cp`, `to_cp`, `distance_km`, `elevation_gain_m`, `elevation_loss_m`, optional `rest_min_after`, optional `cutoff_iso`), `start_time_iso`, and optional `peak_km_90d` (from the athlete's 90-day pre-race training history).
+- Surface the model's `estimated_min`, `high_min` upper bound (for conservative fueling), cumulative ETA vs official cut-off (`cutoff_margin_min` — flag any leg with `< 60 min` buffer via `cutoff_warning`).
+- Layer qualitative adjustments explicitly if needed (terrain technicality, night slowdown, extreme heat).
 - Day / Night / Heat tags for each leg.
 
 ### 3. Intra-Race Nutrition, Drop Bag & Crew Sheet
