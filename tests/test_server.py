@@ -233,3 +233,61 @@ def test_bulk_upsert_day_notes_dry_run_and_live(monkeypatch):
         description="240g",
         existing_note_id=None,
     )
+
+
+def test_enrich_gpx_checkpoints_tool(tmp_path):
+    import gpxpy
+    import gpxpy.gpx
+
+    gpx = gpxpy.gpx.GPX()
+    trk = gpxpy.gpx.GPXTrack()
+    seg = gpxpy.gpx.GPXTrackSegment()
+    for i, ele in enumerate([100.0, 250.0, 200.0]):
+        seg.points.append(
+            gpxpy.gpx.GPXTrackPoint(
+                latitude=45.0 + i * 0.01, longitude=6.0, elevation=ele
+            )
+        )
+    trk.segments.append(seg)
+    gpx.tracks.append(trk)
+
+    src = tmp_path / "mini.gpx"
+    src.write_text(gpx.to_xml(), encoding="utf-8")
+
+    res = server.enrich_gpx_checkpoints(
+        gpx_source=str(src),
+        checkpoints=[{"name": "CP1", "distance_km": 1.1, "description": "Water"}],
+    )
+    assert res["waypoints_added"] == 1
+    assert len(res["segments"]) == 2
+    assert res["output_path"] == str(tmp_path / "mini_checkpoints.gpx")
+
+    err = server.enrich_gpx_checkpoints(
+        gpx_source=str(tmp_path / "missing.gpx"),
+        checkpoints=[],
+    )
+    assert err["success"] is False
+    assert "not found" in err["error"].lower()
+
+
+def test_estimate_race_pacing_tool():
+    res = server.estimate_race_pacing(
+        legs=[
+            {
+                "from_cp": "START",
+                "to_cp": "CP1",
+                "distance_km": 12.0,
+                "elevation_gain_m": 600.0,
+            }
+        ],
+        peak_km_90d=85.0,
+        start_time_iso="2026-12-04T03:00:00+00:00",
+    )
+    assert res["model_used"] == "multiplicative_ridge_peak_km_90d"
+    assert res["total_effort_km"] == 18.0
+    assert res["finish_eta_iso"] is not None
+    assert len(res["legs"]) == 1
+
+    err = server.estimate_race_pacing(legs=[])
+    assert err["success"] is False
+    assert "at least one race leg" in err["error"].lower()

@@ -1,0 +1,11 @@
+{
+  "name": "gemini-coach",
+  "displayName": "Gemini Coach",
+  "description": "AI ultra-trail & strength coaching plugin for TrainingPeaks: annual season & block planning, weekly review, HRV-guided daily adaptation, Hom Mali rice nutrition, and Free Mobile SMS alerts.",
+  "version": "2.0.0",
+  "suggestedPrompts": [
+    "Audit my season history and co-design my annual training plan",
+    "Run my morning readiness check and adapt today's workout",
+    "Calculate tonight's Hom Mali rice adjustment and check my weight trend"
+  ]
+}
